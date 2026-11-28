@@ -1,11 +1,26 @@
 package com.unonomercy.app
 
+import android.os.Looper
 import android.util.Log
 import io.socket.client.IO
 import io.socket.client.Socket
 import java.net.URI
 import io.socket.client.AckWithTimeout
 import org.json.JSONObject
+import android.os.Handler
+
+//LobbyPlayer keeps one player’s ID and name together
+// to distinguish players with same name
+data class LobbyPlayer(
+    val id: String,
+    val name: String
+)
+
+data class RoomState(
+    val code: String,
+    val hostId: String,
+    val players: List <LobbyPlayer>
+)
 class SocketManager {
     //prepare the object that will communicate with the server
     // keyword private means that other parts of the application cannot directly access this variable.
@@ -13,6 +28,14 @@ class SocketManager {
     private val socket: Socket = IO.socket(
         URI.create("http://10.0.2.2:3000")
     )
+    private val mainThread = Handler(Looper.getMainLooper())
+    private var closed = false
+
+    private fun updateUi(action: () -> Unit) {
+        mainThread.post {
+            if(!closed) action()
+        }
+    }
 
     fun connect(){
 
@@ -43,7 +66,42 @@ class SocketManager {
         return socket.connected()
     }
 
-    fun createRoom(playerName: String){
+    fun listenForRoomUpdates(
+        onRoomUpdated: (String, String, List <LobbyPlayer>) -> Unit
+    ) {
+        // tells the socket what to do each time "room_updated" event arrives.
+        socket.on("room_updated") { args ->
+            // pick out the room message and the players array
+            val room = args.firstOrNull() as? JSONObject ?: return@on
+            val playerArray = room.optJSONArray("players") ?: return@on
+
+            val players = mutableListOf<LobbyPlayer>()
+
+            // The for loop goes through that array one player at a time.
+            // For each entry, it copies the ID and name into a LobbyPlayer.
+            for(index in 0 until playerArray.length()) {
+                val player = playerArray.getJSONObject(index)
+                players.add(
+                    LobbyPlayer(
+                        id = player.getString("id"),
+                        name = player.getString("name")
+                    )
+                )
+            }
+
+            val code = room.getString("code")
+            val hostId = room.getString("hostId")
+
+            //hands all three values to whoever registered the listener
+            // this callback can run repeatedly as players join or leave the room
+            onRoomUpdated(code, hostId, players)
+        }
+    }
+
+    // the second input onRoomCreated is a callback,
+    // which means a function that createRoom can call later,
+    // when the server replies
+    fun createRoom(playerName: String, onRoomCreated: (String) -> Unit ){
         //checks that a connection exists
         if(!socket.connected()) {
             Log.e("SocketManager", "Server is not connected")
@@ -68,10 +126,19 @@ class SocketManager {
                 }
 
                 //executes if ack arrives
+                //when SocketManager receives a successful reply, it extracts the real room code.
                 override fun onSuccess(vararg args: Any?) {
-                    val response = args.firstOrNull()
+                    // take teh first item the server sent and read it as a JSON object
+                    // if it is null then it doesn't crash, it just returns
+                    val reply = args.firstOrNull() as? JSONObject ?: return
 
-                    Log.d("SocketManager", "Server response: $response")
+                    // check if server said creation succeeded
+                    if(reply.optBoolean("ok")) {
+                        // reads the code string
+                        val code = reply.optString("code")
+                        Log.d("SocketManager", "Created room with code $code")
+                        onRoomCreated(code)
+                    }
                 }
             }
         )

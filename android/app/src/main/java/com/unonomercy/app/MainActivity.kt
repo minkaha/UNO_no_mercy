@@ -33,32 +33,72 @@ import com.unonomercy.app.ui.theme.UNO_no_mercyTheme
 // and recreate an Activity when, for example, the phone is rotated.
 
 class MainActivity : ComponentActivity() {
+
+    //creates the object that will talk to your server.
+    // Both the listener and the Create button use this same object
+    private val socketManager = SocketManager()
+    private var latestRoom by mutableStateOf<RoomState?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        // listenForRoomUpdates{} tells that object what to do when a room_updated message arrives.
+        // For this step, it prints the room code, host ID, and player names to Logcat.
+        socketManager.listenForRoomUpdates { code, hostId, players ->
+            val updatedRoom = RoomState(
+                code = code,
+                hostId = hostId,
+                players = players
+            )
+
+            runOnUiThread {
+                latestRoom = updatedRoom
+            }
+        }
+
+        //socketManager.connect() starts the connection.
+        // By this point the listener is already registered,
+        //so it can receive the first room update.
         socketManager.connect()
+
         setContent {
             UNO_no_mercyTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                     UnoApp( //the job to decide which screen to display is given to the UnoApp
-                        modifier = Modifier.padding(innerPadding)
+                        modifier = Modifier.padding(innerPadding),
+                        latestRoom = latestRoom,
+                        createRoom = {name, onRoomCreated ->
+                            // socketManager.createRoom(name) sends the request
+                            socketManager.createRoom(name) { code ->
+                                // runOnUiThread makes sure Android updates the screen on its UI thread.
+                                runOnUiThread {
+                                    //When the reply arrives, onRoomCreated(code) hands
+                                    // the code back to the block in UnoApp.kt
+                                    onRoomCreated(code)
+                                }
+                            }
+                        }
                     )
                 }
             }
         }
     }
 
+    //When you tap Create room, your existing createRoom block sends the name
+    // and passes the server’s reply back to UnoApp.
+    // When Android destroys the activity, onDestroy() closes the connection.
     override fun onDestroy() {
         socketManager.disconnect()
         super.onDestroy()
     }
 }
 
-private val socketManager = SocketManager()
-
 @Composable
 fun HomeScreen(
     modifier: Modifier = Modifier,
+    creating: Boolean = false,
+    error: String? = null,
     //when creating a room we need only the player's name
     onCreateRoom: (String) -> Unit,
     //when joining we need also the room code
@@ -95,10 +135,14 @@ fun HomeScreen(
         Button(
             onClick = {onCreateRoom(playerName.trim())},
             // without a name you can't create a room
-            enabled = playerName.isNotBlank(),
+            enabled = playerName.isNotBlank() && !creating,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Create room")
+            Text(if(creating) "Creating room..." else "Create room")
+        }
+
+        if (error != null) {
+            Text(text = error, color = MaterialTheme.colorScheme.error)
         }
 
         Spacer(modifier = Modifier.height(24.dp))
@@ -117,7 +161,7 @@ fun HomeScreen(
         //button to join a room
         Button(
             onClick = {onJoinRoom(playerName.trim(), roomCode)},
-            enabled = playerName.isNotBlank()
+            enabled = !creating && playerName.isNotBlank()
                     && roomCode.length == 5,
             modifier = Modifier.fillMaxWidth()
         ) {
