@@ -37,6 +37,10 @@ class SocketManager {
         }
     }
 
+    fun getPlayerId(): String? {
+        return socket.id()
+    }
+
     fun connect(){
 
         // this tells the application what to do when a connection is established successfully
@@ -138,6 +142,60 @@ class SocketManager {
                         val code = reply.optString("code")
                         Log.d("SocketManager", "Created room with code $code")
                         onRoomCreated(code)
+                    }
+                }
+            }
+        )
+    }
+
+    fun joinRoom(
+        playerName: String,
+        roomCode: String,
+
+        //callback function = a function that we provide now so that it can be executed later,
+        // in this case when the server replies.
+        // The two strings represent the room code and a possible error message.
+        onResult: (String?, String?) -> Unit
+    ){
+        //Check that we are connected to the server
+        if(!socket.connected()) {
+            onResult(null, "Server is not connected")
+            return
+        }
+
+        //prepare the info to send
+        val data = JSONObject()
+        data.put("name", playerName)
+        data.put("code", roomCode)
+
+        //send request to the server
+        socket.emit(
+            "join_room",
+            data,
+            object : AckWithTimeout(5000){
+
+                override fun onTimeout() {
+                    onResult(null, "No server response")
+                }
+
+                override fun onSuccess(vararg args: Any?) {
+                    val reply = args.firstOrNull() as? JSONObject
+
+                    if(reply == null) {
+                        onResult(null, "Invalid server response")
+                        return
+                    }
+
+                    if(reply.optBoolean("ok")){
+                        val code = reply.optString("code")
+                        onResult(code, null)
+                    } else {
+                        val error = reply.optString(
+                            "error",
+                            "Could not join room"
+                        )
+
+                        onResult(null, error)
                     }
                 }
             }

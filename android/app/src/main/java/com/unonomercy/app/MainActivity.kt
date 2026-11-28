@@ -39,6 +39,9 @@ class MainActivity : ComponentActivity() {
     private val socketManager = SocketManager()
     private var latestRoom by mutableStateOf<RoomState?>(null)
 
+    //This will store the ID of the player using this particular Android application.
+    private var myPlayerId by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -53,6 +56,7 @@ class MainActivity : ComponentActivity() {
             )
 
             runOnUiThread {
+                myPlayerId = socketManager.getPlayerId()
                 latestRoom = updatedRoom
             }
         }
@@ -68,6 +72,8 @@ class MainActivity : ComponentActivity() {
                     UnoApp( //the job to decide which screen to display is given to the UnoApp
                         modifier = Modifier.padding(innerPadding),
                         latestRoom = latestRoom,
+                        myPlayerId = myPlayerId,
+
                         createRoom = {name, onRoomCreated ->
                             // socketManager.createRoom(name) sends the request
                             socketManager.createRoom(name) { code ->
@@ -76,6 +82,15 @@ class MainActivity : ComponentActivity() {
                                     //When the reply arrives, onRoomCreated(code) hands
                                     // the code back to the block in UnoApp.kt
                                     onRoomCreated(code)
+                                }
+                            }
+                        },
+
+                        joinRoom = { name, code, onResult ->
+                            socketManager.joinRoom(name, code) {
+                                joinedCode, error ->
+                                runOnUiThread {
+                                    onResult(joinedCode, error)
                                 }
                             }
                         }
@@ -138,7 +153,7 @@ fun HomeScreen(
             enabled = playerName.isNotBlank() && !creating,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(if(creating) "Creating room..." else "Create room")
+            Text(if(creating) "Please wait..." else "Create room")
         }
 
         if (error != null) {

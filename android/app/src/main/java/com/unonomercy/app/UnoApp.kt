@@ -9,25 +9,26 @@ import kotlinx.coroutines.delay
 fun UnoApp(
     modifier: Modifier = Modifier,
     latestRoom: RoomState?,
+    myPlayerId: String?,
     //the function createRoom takes a String as its first argument.
     //Takes another function as its second argument. That function accepts a String and returns Unit.
     //Returns Unit itself (similar to void in Java).
-    createRoom: (String, (String) -> Unit) -> Unit
+    createRoom: (String, (String) -> Unit) -> Unit,
+    joinRoom: (String, String, (String?, String?) -> Unit) -> Unit
 ) {
     var acceptedCode by remember {mutableStateOf<String?>(null)}
-    var demoRoom by remember {mutableStateOf<RoomState?>(null)}
     var creating by remember {mutableStateOf(false)}
     var error by remember {mutableStateOf<String?>(null)}
     var attempt by remember { mutableIntStateOf(0)}
 
-    // Create uses the room sent by the server. Join still uses sample data.
-    val serverRoom = latestRoom?.takeIf {it.code == acceptedCode}
-    val room = demoRoom ?: serverRoom
+    // Use the latest room received from the server,
+    // but only if its code corresponds to the room that I successfully created or joined.
+    val room = latestRoom?.takeIf { it.code == acceptedCode }
 
+    // return to home screen
     fun goHome() {
       attempt++
       acceptedCode = null
-      demoRoom = null
       creating = false
       error = null
     }
@@ -53,15 +54,17 @@ fun UnoApp(
             creating = creating,
             error = error,
 
-            //When you tap the button, name is "Elisa" and the app calls createRoom(name).
-            // The lines inside { codeFromServer -> ... } run later, when the server replies.
-            // If it replies with KMPQR, the app stores KMPQR and then opens the Lobby.
-            // That’s why currentScreen = "lobby" goes inside those braces.
+            // When the server confirms that the room was created,
+            // we store its code in acceptedCode.
+            // Once we receive the corresponding room information,
+            // Compose automatically displays the LobbyScreen.
+
             onCreateRoom = { name ->
                 if(!creating) {
                     error = null
                     creating = true
                     attempt++
+
                     val thisAttempt = attempt
 
                     createRoom(name) { codeFromServer ->
@@ -73,15 +76,24 @@ fun UnoApp(
             },
 
             onJoinRoom = {name, code ->
-                error = null
-                demoRoom = RoomState(
-                    code = code,
-                    hostId = "host",
-                    players = listOf(
-                        LobbyPlayer("host", "Amina"),
-                        LobbyPlayer("guest", name)
-                    )
-                )
+                if(!creating) {
+                    error = null
+                    creating = true
+                    attempt++
+
+                    val thisAttempt = attempt
+
+                    joinRoom(name, code) {joinedCode, joinError ->
+                        if(attempt == thisAttempt) {
+                            if(joinedCode != null){
+                                acceptedCode = joinedCode
+                            } else {
+                                goHome()
+                                error = joinError ?: "Could not join room"
+                            }
+                        }
+                    }
+                }
             }
         )
     } else {
@@ -91,7 +103,7 @@ fun UnoApp(
             roomCode = room.code,
             players = room.players.map {it.name},
             hostName = room.players.firstOrNull{ it.id == room.hostId}?.name.orEmpty(),
-            isHost = demoRoom == null,
+            isHost = myPlayerId == room.hostId,
             onBack = {goHome()}
         )
     }
