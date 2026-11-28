@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             UNO_no_mercyTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    HomeScreen(
+                    UnoApp( //the job to decide which screen to display is given to the UnoApp
                         modifier = Modifier.padding(innerPadding)
                     )
                 }
@@ -44,7 +44,13 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun HomeScreen(modifier: Modifier = Modifier) {
+fun HomeScreen(
+    modifier: Modifier = Modifier,
+    //when creating a room we need only the player's name
+    onCreateRoom: (String) -> Unit,
+    //when joining we need also the room code
+    onJoinRoom: (String, String) -> Unit
+) {
     // creating the state variables
     var playerName by remember{ mutableStateOf("") }
     var roomCode by remember{ mutableStateOf("")}
@@ -72,8 +78,9 @@ fun HomeScreen(modifier: Modifier = Modifier) {
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        //create room button
         Button(
-            onClick = {},
+            onClick = {onCreateRoom(playerName.trim())},
             // without a name you can't create a room
             enabled = playerName.isNotBlank(),
             modifier = Modifier.fillMaxWidth()
@@ -94,8 +101,9 @@ fun HomeScreen(modifier: Modifier = Modifier) {
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        //button to join a room
         Button(
-            onClick = {},
+            onClick = {onJoinRoom(playerName.trim(), roomCode)},
             enabled = playerName.isNotBlank()
                     && roomCode.length == 5,
             modifier = Modifier.fillMaxWidth()
@@ -109,6 +117,9 @@ fun HomeScreen(modifier: Modifier = Modifier) {
 @Composable
 fun HomeScreenPreview() {
     UNO_no_mercyTheme {
-        HomeScreen()
+        HomeScreen(
+            onCreateRoom = {},
+            onJoinRoom = { _, _ -> }
+        )
     }
 }

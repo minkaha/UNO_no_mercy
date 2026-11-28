@@ -1,0 +1,111 @@
+package com.unonomercy.app
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.tooling.preview.Preview
+import com.unonomercy.app.ui.theme.UNO_no_mercyTheme
+
+@Composable
+fun LobbyScreen(
+    modifier: Modifier = Modifier,
+    roomCode: String,
+    players: List<String>,
+    hostName:String,
+    isHost:Boolean,
+    onBack: () -> Unit
+){
+
+    // Now i hardcode some data in order to have a preview
+    // when we connect it to the server, the displayed info will be able to change
+    // val roomCode = "ABCDK"
+    //val players = listOf("Amina", "Elisa", "Agnese")
+    //val hostName = "Amina"
+    //val isHost = true
+
+    Column(
+        modifier = modifier.fillMaxSize().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(24.dp)
+    ){
+        //Screen title
+        Text(
+            text ="Lobby",
+            style = MaterialTheme.typography.headlineLarge
+        )
+
+        //Room code
+        Text(
+            text = "Room code: $roomCode",
+            style = MaterialTheme.typography.headlineSmall
+        )
+
+        HorizontalDivider()
+
+        //we don't know before how many players there are
+        //so we display every element in our list automatically
+        Text(
+            text = "Players (${players.size}/6)",
+            style = MaterialTheme.typography.titleMedium
+        )
+        //forEach executes a block of code once for every element in a collection
+        players.forEach{player ->
+            //for the test comparing name is enough
+            //we will have to compare IDs when things get real
+            if(player == hostName){
+                Text("$player (Host)")
+            } else {
+                Text(player)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        Button(
+            onClick = {},
+            enabled = isHost,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Start game")
+        }
+
+        //Waiting message for guests
+        if(!isHost) {
+            Text("Waiting for the host to start the game...")
+        }
+
+        OutlinedButton(
+            onClick = onBack,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Back")
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun LobbyScreenPreview() {
+    UNO_no_mercyTheme {
+        LobbyScreen(
+            roomCode = "ABCDK",
+            players = listOf("Amina", "Elisa"),
+            hostName = "Amina",
+            isHost = true,
+            onBack = {}
+        )
+    }
+}
