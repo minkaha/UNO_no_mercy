@@ -27,10 +27,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.tooling.preview.Preview
 import com.unonomercy.app.ui.theme.UNO_no_mercyTheme
 
+//For now, we are making the connection belong to MainActivity.
+// //This is a simple approach appropriate for our first prototype.
+//Later, we may need to improve this because Android can destroy
+// and recreate an Activity when, for example, the phone is rotated.
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        socketManager.connect()
         setContent {
             UNO_no_mercyTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
@@ -41,7 +47,14 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onDestroy() {
+        socketManager.disconnect()
+        super.onDestroy()
+    }
 }
+
+private val socketManager = SocketManager()
 
 @Composable
 fun HomeScreen(
