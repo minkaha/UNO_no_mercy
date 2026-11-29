@@ -109,7 +109,7 @@ io.on("connection", (socket: Socket) => {
 
     // prevent the game from starting twice 
     if(room.started) return ack?.({ ok: false, error: "Game already started" });
-    
+
     room.started = true;
     ack?.({ ok: true });
 
@@ -117,6 +117,7 @@ io.on("connection", (socket: Socket) => {
     // Each player must receive ONLY their own hand.
     for (const p of room.players) {
       io.to(p.id).emit("game_started", {
+        code: room.code,
         yourHand: [],        // placeholder until the deck exists
         topCard: null,
         currentTurnId: room.players[0].id,

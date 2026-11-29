@@ -10,6 +10,7 @@ fun UnoApp(
     modifier: Modifier = Modifier,
     latestRoom: RoomState?,
     myPlayerId: String?,
+    latestGameStart: GameStartState?,
     //the function createRoom takes a String as its first argument.
     //Takes another function as its second argument. That function accepts a String and returns Unit.
     //Returns Unit itself (similar to void in Java).
@@ -17,7 +18,8 @@ fun UnoApp(
     joinRoom: (String, String, (String?, String?) -> Unit) -> Unit,
 
     //the function takes a callback that could possibly receive an error message
-    leaveRoom: ((String?)-> Unit) -> Unit
+    leaveRoom: ((String?)-> Unit) -> Unit,
+    startGame: ((String?) -> Unit) -> Unit
 ) {
     var acceptedCode by remember {mutableStateOf<String?>(null)}
 
@@ -30,9 +32,14 @@ fun UnoApp(
     //variable leaving tells the application whether a player is currently waiting to leave the room
     var leaving by remember {mutableStateOf(false)}
 
+    //variable leaving tells the application whether a player is currently waiting to start a match
+    var starting by remember {mutableStateOf(false)}
+
     // Use the latest room received from the server,
     // but only if its code corresponds to the room that I successfully created or joined.
     val room = latestRoom?.takeIf { it.code == acceptedCode }
+
+    val game = latestGameStart?.takeIf {it.code == room?.code}
 
     // return to home screen
     fun goHome() {
@@ -40,12 +47,13 @@ fun UnoApp(
       acceptedCode = null
       creating = false
       error = null
+        starting = false
     }
 
     //goHome() simply changes the screen.
     //requestLeave() communicates with the server and changes the screen only when leaving succeeds.
     fun requestLeave() {
-        if(leaving) return
+        if(leaving || starting) return
 
         leaving = true
         error = null
@@ -61,6 +69,25 @@ fun UnoApp(
         }
     }
 
+    fun requestStart() {
+        val currentRoom = room ?: return
+        if(starting || leaving) return
+
+        if(myPlayerId != currentRoom.hostId) return
+
+        if(currentRoom.players.size < 2) return
+
+        starting = true
+        error = null
+
+        startGame { startError ->
+            if(starting && startError != null) {
+                starting = false
+                error = startError
+            }
+        }
+    }
+
     //give the user a way to retry if server never finishes responding
     LaunchedEffect(creating, room, attempt) {
         if(room != null){
@@ -72,15 +99,31 @@ fun UnoApp(
         }
     }
 
-    BackHandler(enabled = room != null || creating || leaving){
-        if(room != null) {
-            requestLeave()
-        } else if (!leaving) {
-            goHome()
+    LaunchedEffect(starting, game) {
+        if(game != null) {
+            //if game info arrives we stop waiting
+            starting = false
+        } else if (starting) {
+            //if game info does not arrive within 8 sec, we display an error
+            delay(8_000)
+
+            starting = false
+            error = "No game information received from the server"
         }
     }
 
-    if(room == null){
+    // for now we prevent the host from leaving while their start request is being processed
+    BackHandler(enabled = room != null || creating || leaving || starting){
+        if(!starting) {
+            if (room != null) {
+                requestLeave()
+            } else if (!leaving) {
+                goHome()
+            }
+        }
+    }
+
+    if(room == null) {
         HomeScreen(
             modifier = modifier,
             creating = creating,
@@ -92,7 +135,7 @@ fun UnoApp(
             // Compose automatically displays the LobbyScreen.
 
             onCreateRoom = { name ->
-                if(!creating) {
+                if (!creating) {
                     error = null
                     creating = true
                     attempt++
@@ -100,24 +143,24 @@ fun UnoApp(
                     val thisAttempt = attempt
 
                     createRoom(name) { codeFromServer ->
-                        if(attempt == thisAttempt) {
+                        if (attempt == thisAttempt) {
                             acceptedCode = codeFromServer
                         }
                     }
                 }
             },
 
-            onJoinRoom = {name, code ->
-                if(!creating) {
+            onJoinRoom = { name, code ->
+                if (!creating) {
                     error = null
                     creating = true
                     attempt++
 
                     val thisAttempt = attempt
 
-                    joinRoom(name, code) {joinedCode, joinError ->
-                        if(attempt == thisAttempt) {
-                            if(joinedCode != null){
+                    joinRoom(name, code) { joinedCode, joinError ->
+                        if (attempt == thisAttempt) {
+                            if (joinedCode != null) {
                                 acceptedCode = joinedCode
                             } else {
                                 goHome()
@@ -127,6 +170,21 @@ fun UnoApp(
                     }
                 }
             }
+        )
+    } else if (game != null) {
+        GameScreen(
+            modifier = modifier,
+            roomCode = room.code,
+
+            currentTurnName = room.players.firstOrNull{
+                it.id == game.currentTurnId
+            }?.name ?: "Unknown player",
+
+            isMyTurn = myPlayerId == game.currentTurnId,
+            leaving = leaving,
+            error = error,
+
+            onBack = {requestLeave()}
         )
     } else {
 
@@ -138,9 +196,11 @@ fun UnoApp(
             isHost = myPlayerId == room.hostId,
 
             leaving = leaving,
+            starting = starting,
             error = error,
 
-            onBack = {requestLeave()}
+            onBack = {requestLeave()},
+            onStartGame = {requestStart()}
         )
     }
 }

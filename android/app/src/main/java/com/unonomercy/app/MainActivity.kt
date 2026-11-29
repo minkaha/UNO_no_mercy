@@ -42,6 +42,9 @@ class MainActivity : ComponentActivity() {
     //This will store the ID of the player using this particular Android application.
     private var myPlayerId by mutableStateOf<String?>(null)
 
+   // Once the server sends the game_started event, this variable will contain the information about the match.
+    private var latestGameStart by mutableStateOf<GameStartState?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -61,6 +64,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        socketManager.listenForGameStart { gameStart ->
+            runOnUiThread { latestGameStart = gameStart }
+        }
+
         //socketManager.connect() starts the connection.
         // By this point the listener is already registered,
         //so it can receive the first room update.
@@ -73,6 +80,7 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.padding(innerPadding),
                         latestRoom = latestRoom,
                         myPlayerId = myPlayerId,
+                        latestGameStart = latestGameStart,
 
                         createRoom = {name, onRoomCreated ->
                             // socketManager.createRoom(name) sends the request
@@ -100,8 +108,19 @@ class MainActivity : ComponentActivity() {
                                 runOnUiThread {
                                     //once the server confirms that we have left,
                                     // we no longer need to store info about the old room
-                                    if(leaveError == null){ latestRoom = null}
+                                    if(leaveError == null){
+                                        latestRoom = null
+                                        latestGameStart = null
+                                    }
                                     onResult(leaveError)
+                                }
+                            }
+                        },
+
+                        startGame = { onResult ->
+                            socketManager.startGame { startError ->
+                                runOnUiThread {
+                                    onResult(startError)
                                 }
                             }
                         }

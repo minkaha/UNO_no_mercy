@@ -21,6 +21,13 @@ data class RoomState(
     val hostId: String,
     val players: List <LobbyPlayer>
 )
+
+// just a draft, it will have to contain cards, turn, penalties, etc.
+data class GameStartState(
+    val code: String,
+    val currentTurnId: String
+)
+
 class SocketManager {
     //prepare the object that will communicate with the server
     // keyword private means that other parts of the application cannot directly access this variable.
@@ -228,6 +235,54 @@ class SocketManager {
                 }
             }
         )
+    }
+
+    // the host sends a request to the server to start the game
+    fun startGame(onResult: (String?) -> Unit) {
+        if(!socket.connected()) {
+            onResult("Server is not connected")
+            return
+        }
+
+        socket.emit(
+            "start_game",
+            JSONObject(),
+
+            object: AckWithTimeout(5000) {
+                override fun onTimeout() {
+                    onResult("No server response")
+                }
+
+                override fun onSuccess(vararg args: Any?) {
+                    val reply = args.firstOrNull() as? JSONObject
+                    if(reply?.optBoolean("ok") == true) {
+                        onResult(null)
+                    } else {
+                        onResult(
+                            reply?.optString("error", "Could not start the game"))
+                            ?: "Invalid server response"
+                    }
+                }
+            }
+        )
+    }
+
+    // every player listens for a message coming from the server that the game can start
+    fun listenForGameStart(onGameStarted: (GameStartState) -> Unit){
+        socket.on("game_started"){ args ->
+            val data = args.firstOrNull() as? JSONObject ?: return@on
+            val code = data.optString("code")
+            val currentTurnId = data.optString("currentTurnId")
+
+            if(code.isBlank() || currentTurnId.isBlank()) { return@on}
+
+            val gameStart = GameStartState(
+                code = code,
+                currentTurnId = currentTurnId
+            )
+
+            onGameStarted(gameStart)
+        }
     }
 
 }
