@@ -27,7 +27,13 @@ fun UnoApp(
     //variable creating tells the application whether a player si waiting to create or join a room
     var creating by remember {mutableStateOf(false)}
 
+    // Errors related to the Home Screen
+    var createRoomError by remember { mutableStateOf<String?>(null) }
+    var joinRoomError by remember { mutableStateOf<String?>(null) }
+
+    // Error related to the Lobby and Game Screen
     var error by remember {mutableStateOf<String?>(null)}
+
     var attempt by remember { mutableIntStateOf(0)}
 
     //variable leaving tells the application whether a player is currently waiting to leave the room
@@ -48,6 +54,8 @@ fun UnoApp(
       acceptedCode = null
       creating = false
       error = null
+        createRoomError = null
+        joinRoomError = null
         starting = false
     }
 
@@ -125,7 +133,8 @@ fun UnoApp(
         HomeScreen(
             modifier = modifier,
             creating = creating,
-            error = error,
+            createError = createRoomError,
+            joinError = joinRoomError,
 
             // When the server confirms that the room was created,
             // we store its code in acceptedCode.
@@ -134,7 +143,9 @@ fun UnoApp(
 
             onCreateRoom = { name ->
                 if (!creating) {
-                    error = null
+                    // Clear previous Home Screen errors
+                    createRoomError = null
+                    joinRoomError = null
                     creating = true
                     attempt++
 
@@ -146,7 +157,7 @@ fun UnoApp(
                                 acceptedCode = codeFromServer
                             } else {
                                 goHome()
-                                error = createError ?: "Could not create room"
+                                createRoomError = createError ?: "Could not create room"
                             }
                         }
                     }
@@ -155,7 +166,10 @@ fun UnoApp(
 
             onJoinRoom = { name, code ->
                 if (!creating) {
-                    error = null
+                    // Clear previous Home Screen errors
+                    createRoomError = null
+                    joinRoomError = null
+
                     creating = true
                     attempt++
 
@@ -167,7 +181,7 @@ fun UnoApp(
                                 acceptedCode = joinedCode
                             } else {
                                 goHome()
-                                error = joinError ?: "Could not join room"
+                                joinRoomError = joinError ?: "Could not join room"
                             }
                         }
                     }

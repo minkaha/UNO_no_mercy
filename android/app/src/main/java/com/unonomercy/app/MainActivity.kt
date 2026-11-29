@@ -7,9 +7,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.padding
@@ -157,7 +162,7 @@ class MainActivity : ComponentActivity() {
                         HomeScreen(
                             modifier = Modifier.padding(innerPadding),
                             connected = false,
-                            error = connectionError,
+                            connectionError = connectionError,
 
                             onReconnect = if(connectionError != null) {
                                 {recreate()}
@@ -185,93 +190,203 @@ class MainActivity : ComponentActivity() {
 fun HomeScreen(
     modifier: Modifier = Modifier,
     creating: Boolean = false,
-    error: String? = null,
+    createError: String? = null,
+    joinError: String? = null,
+    connectionError: String? = null,
     connected: Boolean = true,
-    onReconnect: (()-> Unit)? = null,
-    //when creating a room we need only the player's name
+    onReconnect: (() -> Unit)? = null,
     onCreateRoom: (String) -> Unit,
-    //when joining we need also the room code
     onJoinRoom: (String, String) -> Unit
 ) {
-    // creating the state variables
-    var playerName by remember{ mutableStateOf("") }
-    var roomCode by remember{ mutableStateOf("")}
+    var playerName by remember { mutableStateOf("") }
+    var roomCode by remember { mutableStateOf("") }
+
+    // Conditions that must be satisfied for both actions
+    val canEnterRoom = connected && !creating
+            && playerName.isNotBlank()
 
     Column(
-        modifier = modifier.fillMaxSize().padding(24.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.spacedBy( 16.dp, Alignment.CenterVertically)
     ) {
+
+        // TITLE
         Text(
             text = "UNO Show 'em No Mercy",
-            style = MaterialTheme.typography.headlineMedium
+            style = MaterialTheme.typography.headlineMedium,
+            textAlign = TextAlign.Center
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        // CONNECTION STATUS
+        if (!connected) {
+            Text(
+                if (connectionError == null)
+                    "Connecting to server..."
+                else
+                    "Server unavailable"
+            )
 
-        // space where the player enters its username
-        OutlinedTextField(
-            value = playerName,
-            onValueChange = {playerName = it }, //it represents the new text entered by the user
-            label = { Text("Player name") },
-            singleLine = true,
-            enabled = connected && !creating,
-            modifier = Modifier.fillMaxWidth()
-        )
+            if (connectionError != null) {
+                Text(
+                    text = connectionError,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        //create room button
-        Button(
-            onClick = {onCreateRoom(playerName.trim())},
-            // without a name you can't create a room
-            enabled = connected && playerName.isNotBlank() && !creating,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(if(creating) "Please wait..." else "Create room")
-        }
-
-        if (error != null) {
-            Text(text = error, color = MaterialTheme.colorScheme.error)
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        //join an already created room with a code
-        OutlinedTextField(
-            value = roomCode,
-            onValueChange = { roomCode = it.uppercase() },//automatically convert lowercase to uppercase
-            label = { Text("Room code")},
-            singleLine = true,
-            enabled = connected && !creating,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        //button to join a room
-        Button(
-            onClick = {onJoinRoom(playerName.trim(), roomCode)},
-            enabled = connected && !creating && playerName.isNotBlank()
-                    && roomCode.length == 5,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Join")
-        }
-
-        if(!connected) {
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Text(if(error == null) "Connecting to server..." else "Server unavailable")
-
-            if(onReconnect != null) {
-                Spacer(modifier = Modifier.height(12.dp))
-
+            if (onReconnect != null) {
                 Button(
                     onClick = onReconnect,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Reconnect")
+                }
+            }
+        }
+
+        // USERNAME (shared by both options)
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "Your username",
+                style = MaterialTheme.typography.titleMedium
+            )
+
+            Text(
+                text = "Required to create or join a room.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+
+            OutlinedTextField(
+                value = playerName,
+                onValueChange = { playerName = it },
+                label = { Text("Player name") },
+                singleLine = true,
+                enabled = connected && !creating,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        HorizontalDivider()
+
+        if (creating) {
+            Text("Waiting for server...")
+        }
+
+        // OPTION 1: CREATE A ROOM
+        OutlinedCard(
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Create a room",
+                    style = MaterialTheme.typography.titleLarge
+                )
+
+                Text(
+                    text = "Host a new game and share the room code with your friends.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+
+                Button(
+                    onClick = {
+                        onCreateRoom(playerName.trim())
+                    },
+                    enabled = canEnterRoom,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Create room")
+                }
+
+                // Errors related to creating a room
+                if (createError != null) {
+                    Text(
+                        text = createError,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
+
+        // SEPARATOR BETWEEN THE TWO OPTIONS
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            HorizontalDivider(
+                modifier = Modifier.weight(1f)
+            )
+
+            Text(
+                text = "OR",
+                style = MaterialTheme.typography.labelMedium
+            )
+
+            HorizontalDivider(
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // OPTION 2: JOIN A ROOM
+        OutlinedCard(
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Join a room",
+                    style = MaterialTheme.typography.titleLarge
+                )
+
+                Text(
+                    text = "Enter the room code shared by your friend.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+
+                OutlinedTextField(
+                    value = roomCode,
+                    onValueChange = {
+                        roomCode = it.uppercase()
+                    },
+                    label = { Text("Room code") },
+                    singleLine = true,
+                    enabled = connected && !creating,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Button(
+                    onClick = {
+                        onJoinRoom(
+                            playerName.trim(),
+                            roomCode.trim()
+                        )
+                    },
+                    enabled = canEnterRoom
+                            && roomCode.trim().length == 5,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Join room")
+                }
+
+                // Errors related to joining a room
+                if (joinError != null) {
+                    Text(
+                        text = joinError,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             }
         }
