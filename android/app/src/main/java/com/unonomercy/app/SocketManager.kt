@@ -142,7 +142,7 @@ class SocketManager {
 
         // if something goes wrong, the application records an error message
         socket.on(Socket.EVENT_CONNECT_ERROR) {
-           args -> Log.e("SocketManager", "Connection error: ${args.firstOrNull()}")
+           args -> Log.e("SocketManager", "Connection error", args.firstOrNull() as? Throwable)
             connectionFailed("Could not connect to server")
         }
 

@@ -12,7 +12,7 @@ android {
     defaultConfig {
         applicationId = "com.unonomercy.app"
         minSdk = 26
-        targetSdk = 37
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0"
 
