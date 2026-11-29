@@ -23,8 +23,8 @@ import com.unonomercy.app.ui.theme.UNO_no_mercyTheme
 fun LobbyScreen(
     modifier: Modifier = Modifier,
     roomCode: String,
-    players: List<String>,
-    hostName:String,
+    players: List<LobbyPlayer>,
+    hostId:String,
     isHost:Boolean,
     onBack: () -> Unit
 ){
@@ -37,7 +37,9 @@ fun LobbyScreen(
     //val isHost = true
 
     Column(
-        modifier = modifier.fillMaxSize().padding(24.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ){
@@ -63,12 +65,12 @@ fun LobbyScreen(
         )
         //forEach executes a block of code once for every element in a collection
         players.forEach{player ->
-            //for the test comparing name is enough
-            //we will have to compare IDs when things get real
-            if(player == hostName){
-                Text("$player (Host)")
+            // Display each player's name and identify
+            // the host by comparing unique IDs
+            if(player.id == hostId){
+                Text("${player.name} (Host)")
             } else {
-                Text(player)
+                Text(player.name)
             }
         }
 
@@ -76,7 +78,7 @@ fun LobbyScreen(
 
         Button(
             onClick = {},
-            enabled = isHost,
+            enabled = isHost && players.size >= 2,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Start game")
@@ -85,6 +87,8 @@ fun LobbyScreen(
         //Waiting message for guests
         if(!isHost) {
             Text("Waiting for the host to start the game...")
+        } else if (players.size < 2) {
+            Text("Waiting for more players...")
         }
 
         OutlinedButton(
@@ -98,12 +102,16 @@ fun LobbyScreen(
 
 @Preview(showBackground = true)
 @Composable
+// simply testing the graphical interface
 fun LobbyScreenPreview() {
     UNO_no_mercyTheme {
         LobbyScreen(
             roomCode = "ABCDK",
-            players = listOf("Amina", "Elisa"),
-            hostName = "Amina",
+            players = listOf(
+                LobbyPlayer("id1","Amina"),
+                LobbyPlayer("id2","Elisa")
+            ),
+            hostId = "id1",
             isHost = true,
             onBack = {}
         )

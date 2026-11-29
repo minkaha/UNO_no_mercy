@@ -31,6 +31,42 @@ function broadcastRoom(room: Room) {
   });
 }
 
+// when a player leaves a room, he has to be disconnected from the server
+function removePlayerFromRoom(socket: Socket) {
+  const roomCode = socket.data.roomCode;
+
+  //the player is no longer associated with a room
+  delete.socket.data.roomCode;
+
+  if(!roomCode) return;
+
+  const room = rooms.get(roomCode);
+
+  //remove the socket from the socket.ID room
+  socket.leave(roomCode);
+
+  if(!room) return;
+
+  //remove player from the list --> filter out the player 
+  // whose ID is different from the ID of the player who is leaving.
+  room.players = room.players.filter(
+    (p) => p.id !== socket.id
+  );
+
+  //delete the room if empty
+  if(room.players.length === 0) {
+    rooms.delete(roomCode);
+  } else {
+    //if the host left, assign a new host
+    if(room.hostId === socket.id) {
+      room.hostId = room.players[0].id;
+    }
+
+    //send updated lobby to remaining players
+    broadcastRoom(room);
+  }
+}
+
 io.on("connection", (socket: Socket) => {
   console.log("connected:", socket.id);
 
@@ -85,17 +121,15 @@ io.on("connection", (socket: Socket) => {
     }
   });
 
-  socket.on("disconnect", () => {
-    const room = rooms.get(socket.data.roomCode);
-    if (!room) return;
-    room.players = room.players.filter((p) => p.id !== socket.id);
-    if (room.players.length === 0) {
-      rooms.delete(room.code);
-    } else {
-      if (room.hostId === socket.id) room.hostId = room.players[0].id;
-      broadcastRoom(room);
-    }
+  socket.on("leave_room", (data: unknown, ack?: Function) => {
+    removePlayerFromRoom(socket);
+    ack?.({ ok: true });
   });
+
+  socket.on("disconnect", () => {
+    removePlayerFromRoom(socket);
+  });
+  
 });
 
 httpServer.listen(3000, () => console.log("Server running on port 3000"));

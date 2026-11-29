@@ -101,8 +101,8 @@ fun UnoApp(
         LobbyScreen(
             modifier = modifier,
             roomCode = room.code,
-            players = room.players.map {it.name},
-            hostName = room.players.firstOrNull{ it.id == room.hostId}?.name.orEmpty(),
+            players = room.players,
+            hostId = room.hostId,
             isHost = myPlayerId == room.hostId,
             onBack = {goHome()}
         )
