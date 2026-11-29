@@ -93,6 +93,17 @@ class MainActivity : ComponentActivity() {
                                     onResult(joinedCode, error)
                                 }
                             }
+                        },
+
+                        leaveRoom = { onResult ->
+                            socketManager.leaveRoom { leaveError ->
+                                runOnUiThread {
+                                    //once the server confirms that we have left,
+                                    // we no longer need to store info about the old room
+                                    if(leaveError == null){ latestRoom = null}
+                                    onResult(leaveError)
+                                }
+                            }
                         }
                     )
                 }

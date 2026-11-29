@@ -201,4 +201,33 @@ class SocketManager {
             }
         )
     }
+
+    fun leaveRoom(onResult: (String?) -> Unit) {
+
+        if(!socket.connected()) {
+            onResult("Server is not connected")
+            return
+        }
+
+        socket.emit(
+            "leave_room",
+            JSONObject(),
+            object: AckWithTimeout(5000){
+                override fun onTimeout() {
+                    onResult("No server response")
+                }
+
+                override fun onSuccess(vararg args: Any?) {
+                    val reply = args.firstOrNull() as? JSONObject
+
+                    if(reply?.optBoolean("ok") == true) {
+                        onResult(null)
+                    } else {
+                        onResult("Could not leave room")
+                    }
+                }
+            }
+        )
+    }
+
 }

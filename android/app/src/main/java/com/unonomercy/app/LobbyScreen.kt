@@ -26,6 +26,8 @@ fun LobbyScreen(
     players: List<LobbyPlayer>,
     hostId:String,
     isHost:Boolean,
+    leaving: Boolean = false,
+     error: String? = null,
     onBack: () -> Unit
 ){
 
@@ -76,9 +78,10 @@ fun LobbyScreen(
 
         Spacer(modifier = Modifier.height(24.dp))
 
+        //start game button
         Button(
             onClick = {},
-            enabled = isHost && players.size >= 2,
+            enabled = isHost && players.size >= 2 && !leaving,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Start game")
@@ -93,9 +96,17 @@ fun LobbyScreen(
 
         OutlinedButton(
             onClick = onBack,
+            enabled = !leaving,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Back")
+            Text(if(leaving) "Leaving room..." else "Back")
+        }
+
+        if(error != null) {
+            Text(
+                text = error,
+                color = MaterialTheme.colorScheme.error
+            )
         }
     }
 }

@@ -14,12 +14,21 @@ fun UnoApp(
     //Takes another function as its second argument. That function accepts a String and returns Unit.
     //Returns Unit itself (similar to void in Java).
     createRoom: (String, (String) -> Unit) -> Unit,
-    joinRoom: (String, String, (String?, String?) -> Unit) -> Unit
+    joinRoom: (String, String, (String?, String?) -> Unit) -> Unit,
+
+    //the function takes a callback that could possibly receive an error message
+    leaveRoom: ((String?)-> Unit) -> Unit
 ) {
     var acceptedCode by remember {mutableStateOf<String?>(null)}
+
+    //variable creating tells the application whether a player si waiting to create or join a room
     var creating by remember {mutableStateOf(false)}
+
     var error by remember {mutableStateOf<String?>(null)}
     var attempt by remember { mutableIntStateOf(0)}
+
+    //variable leaving tells the application whether a player is currently waiting to leave the room
+    var leaving by remember {mutableStateOf(false)}
 
     // Use the latest room received from the server,
     // but only if its code corresponds to the room that I successfully created or joined.
@@ -33,6 +42,25 @@ fun UnoApp(
       error = null
     }
 
+    //goHome() simply changes the screen.
+    //requestLeave() communicates with the server and changes the screen only when leaving succeeds.
+    fun requestLeave() {
+        if(leaving) return
+
+        leaving = true
+        error = null
+
+        leaveRoom{ leaveError ->
+            leaving = false
+
+            if(leaveError == null) {
+                goHome()
+            } else {
+                error = leaveError
+            }
+        }
+    }
+
     //give the user a way to retry if server never finishes responding
     LaunchedEffect(creating, room, attempt) {
         if(room != null){
@@ -44,8 +72,12 @@ fun UnoApp(
         }
     }
 
-    BackHandler(enabled = room != null || creating){
-        goHome()
+    BackHandler(enabled = room != null || creating || leaving){
+        if(room != null) {
+            requestLeave()
+        } else if (!leaving) {
+            goHome()
+        }
     }
 
     if(room == null){
@@ -104,7 +136,11 @@ fun UnoApp(
             players = room.players,
             hostId = room.hostId,
             isHost = myPlayerId == room.hostId,
-            onBack = {goHome()}
+
+            leaving = leaving,
+            error = error,
+
+            onBack = {requestLeave()}
         )
     }
 }

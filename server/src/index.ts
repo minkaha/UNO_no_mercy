@@ -36,7 +36,7 @@ function removePlayerFromRoom(socket: Socket) {
   const roomCode = socket.data.roomCode;
 
   //the player is no longer associated with a room
-  delete.socket.data.roomCode;
+  delete socket.data.roomCode;
 
   if(!roomCode) return;
 
@@ -107,6 +107,9 @@ io.on("connection", (socket: Socket) => {
     if (room.hostId !== socket.id) return ack?.({ ok: false, error: "Only the host can start" });
     if (room.players.length < MIN_PLAYERS) return ack?.({ ok: false, error: "Need at least 2 players" });
 
+    // prevent the game from starting twice 
+    if(room.started) return ack?.({ ok: false, error: "Game already started" });
+    
     room.started = true;
     ack?.({ ok: true });
 
@@ -129,7 +132,7 @@ io.on("connection", (socket: Socket) => {
   socket.on("disconnect", () => {
     removePlayerFromRoom(socket);
   });
-  
+
 });
 
 httpServer.listen(3000, () => console.log("Server running on port 3000"));
