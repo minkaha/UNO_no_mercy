@@ -72,6 +72,15 @@ io.on("connection", (socket: Socket) => {
 
   // client -> server: { name: "Amina" }   ack -> { ok, code?, error? }
   socket.on("create_room", (data: { name: string }, ack?: Function) => {
+    
+    //prevent a player from creating a room if they are already in one
+    if(socket.data.roomCode) {
+      return ack?.apply({
+        ok:false,
+        error: "You are already in a room. Leave it before creating a new one."
+      });
+    }
+    
     const code = makeCode();
     const room: Room = {
       code,
@@ -88,6 +97,15 @@ io.on("connection", (socket: Socket) => {
 
   // client -> server: { code: "ABCDE", name: "Elisa" }
   socket.on("join_room", (data: { code: string; name: string }, ack?: Function) => {
+
+    //prevent a player from creating a room if they are already in one
+    if(socket.data.roomCode) {
+      return ack?.apply({
+        ok:false,
+        error: "You are already in a room. Leave it before creating a new one."
+      });
+    }
+    
     const room = rooms.get((data?.code || "").toUpperCase());
     if (!room) return ack?.({ ok: false, error: "Room not found" });
     if (room.started) return ack?.({ ok: false, error: "Game already started" });

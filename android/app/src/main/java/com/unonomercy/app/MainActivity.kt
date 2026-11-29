@@ -45,86 +45,128 @@ class MainActivity : ComponentActivity() {
    // Once the server sends the game_started event, this variable will contain the information about the match.
     private var latestGameStart by mutableStateOf<GameStartState?>(null)
 
+    private var connected by mutableStateOf(false)
+    private var connectionError by mutableStateOf<String?>(null)
+
+    //function for invalidating the connection
+    private fun invalidateConnection(message: String) {
+
+        socketManager.disconnect()
+
+        connected = false
+
+        latestRoom = null
+        latestGameStart = null
+        myPlayerId = null
+
+        connectionError = message
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
         // listenForRoomUpdates{} tells that object what to do when a room_updated message arrives.
-        // For this step, it prints the room code, host ID, and player names to Logcat.
         socketManager.listenForRoomUpdates { code, hostId, players ->
-            val updatedRoom = RoomState(
-                code = code,
-                hostId = hostId,
-                players = players
-            )
-
-            runOnUiThread {
-                myPlayerId = socketManager.getPlayerId()
-                latestRoom = updatedRoom
+            //any returns true if at least one element in the list satisfies the condition
+            //we only accept room information if our player is actually inside that room.
+            if(connected && players.any { it.id == myPlayerId}) {
+                latestRoom = RoomState(
+                    code = code,
+                    hostId = hostId,
+                    players = players
+                )
             }
         }
 
         socketManager.listenForGameStart { gameStart ->
-            runOnUiThread { latestGameStart = gameStart }
+            if(connected){ latestGameStart = gameStart }
         }
 
         //socketManager.connect() starts the connection.
         // By this point the listener is already registered,
         //so it can receive the first room update.
-        socketManager.connect()
+        socketManager.connect { isConnected, message ->
+            if(isConnected){
+                //get the player ID immediately when the connection is established
+                myPlayerId = socketManager.getPlayerId()
+
+                if(myPlayerId != null) {
+                    connectionError = null
+                    connected = true
+                } else {
+                    invalidateConnection("Invalid player ID")
+                }
+            } else {
+                invalidateConnection(message ?: "Connection lost")
+            }
+        }
 
         setContent {
             UNO_no_mercyTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    UnoApp( //the job to decide which screen to display is given to the UnoApp
-                        modifier = Modifier.padding(innerPadding),
-                        latestRoom = latestRoom,
-                        myPlayerId = myPlayerId,
-                        latestGameStart = latestGameStart,
+                    if(connected) {
+                        UnoApp( //the job to decide which screen to display is given to the UnoApp
+                            modifier = Modifier.padding(innerPadding),
+                            latestRoom = latestRoom,
+                            myPlayerId = myPlayerId,
+                            latestGameStart = latestGameStart,
+                            resetConnection = {message ->
+                                invalidateConnection(message)
+                            },
 
-                        createRoom = {name, onRoomCreated ->
-                            // socketManager.createRoom(name) sends the request
-                            socketManager.createRoom(name) { code ->
-                                // runOnUiThread makes sure Android updates the screen on its UI thread.
-                                runOnUiThread {
-                                    //When the reply arrives, onRoomCreated(code) hands
-                                    // the code back to the block in UnoApp.kt
-                                    onRoomCreated(code)
+                            createRoom = { name, onResult ->
+                                //we clean the previous room info before attempting to enter a new one
+                                latestRoom = null
+                                latestGameStart = null
+                                // socketManager.createRoom(name) sends the request
+                                socketManager.createRoom(name) { code, createError ->
+                                    onResult(code, createError)
                                 }
-                            }
-                        },
+                            },
 
-                        joinRoom = { name, code, onResult ->
-                            socketManager.joinRoom(name, code) {
-                                joinedCode, error ->
-                                runOnUiThread {
-                                    onResult(joinedCode, error)
+                            joinRoom = { name, code, onResult ->
+
+                                latestRoom= null
+                                latestGameStart = null
+
+                                socketManager.joinRoom(name, code) { joinedCode, joinError ->
+                                    onResult(joinedCode, joinError)
                                 }
-                            }
-                        },
+                            },
 
-                        leaveRoom = { onResult ->
-                            socketManager.leaveRoom { leaveError ->
-                                runOnUiThread {
+                            leaveRoom = { onResult ->
+                                socketManager.leaveRoom { leaveError ->
                                     //once the server confirms that we have left,
                                     // we no longer need to store info about the old room
-                                    if(leaveError == null){
+                                    if (leaveError == null) {
                                         latestRoom = null
                                         latestGameStart = null
                                     }
                                     onResult(leaveError)
                                 }
-                            }
-                        },
+                            },
 
-                        startGame = { onResult ->
-                            socketManager.startGame { startError ->
-                                runOnUiThread {
+                            startGame = { onResult ->
+                                socketManager.startGame { startError ->
                                     onResult(startError)
                                 }
                             }
-                        }
-                    )
+                        )
+                    } else {
+                        HomeScreen(
+                            modifier = Modifier.padding(innerPadding),
+                            connected = false,
+                            error = connectionError,
+
+                            onReconnect = if(connectionError != null) {
+                                {recreate()}
+                            } else {null},
+
+                            onCreateRoom = {},
+                            onJoinRoom = {_, _ -> }
+                        )
+                    }
                 }
             }
         }
@@ -144,6 +186,8 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     creating: Boolean = false,
     error: String? = null,
+    connected: Boolean = true,
+    onReconnect: (()-> Unit)? = null,
     //when creating a room we need only the player's name
     onCreateRoom: (String) -> Unit,
     //when joining we need also the room code
@@ -171,6 +215,7 @@ fun HomeScreen(
             onValueChange = {playerName = it }, //it represents the new text entered by the user
             label = { Text("Player name") },
             singleLine = true,
+            enabled = connected && !creating,
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -180,7 +225,7 @@ fun HomeScreen(
         Button(
             onClick = {onCreateRoom(playerName.trim())},
             // without a name you can't create a room
-            enabled = playerName.isNotBlank() && !creating,
+            enabled = connected && playerName.isNotBlank() && !creating,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(if(creating) "Please wait..." else "Create room")
@@ -198,6 +243,7 @@ fun HomeScreen(
             onValueChange = { roomCode = it.uppercase() },//automatically convert lowercase to uppercase
             label = { Text("Room code")},
             singleLine = true,
+            enabled = connected && !creating,
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -206,11 +252,28 @@ fun HomeScreen(
         //button to join a room
         Button(
             onClick = {onJoinRoom(playerName.trim(), roomCode)},
-            enabled = !creating && playerName.isNotBlank()
+            enabled = connected && !creating && playerName.isNotBlank()
                     && roomCode.length == 5,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Join")
+        }
+
+        if(!connected) {
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Text(if(error == null) "Connecting to server..." else "Server unavailable")
+
+            if(onReconnect != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Button(
+                    onClick = onReconnect,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Reconnect")
+                }
+            }
         }
     }
 }

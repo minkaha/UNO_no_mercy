@@ -14,12 +14,13 @@ fun UnoApp(
     //the function createRoom takes a String as its first argument.
     //Takes another function as its second argument. That function accepts a String and returns Unit.
     //Returns Unit itself (similar to void in Java).
-    createRoom: (String, (String) -> Unit) -> Unit,
+    createRoom: (String, (String?, String?) -> Unit) -> Unit,
     joinRoom: (String, String, (String?, String?) -> Unit) -> Unit,
 
     //the function takes a callback that could possibly receive an error message
     leaveRoom: ((String?)-> Unit) -> Unit,
-    startGame: ((String?) -> Unit) -> Unit
+    startGame: ((String?) -> Unit) -> Unit,
+    resetConnection: (String) -> Unit
 ) {
     var acceptedCode by remember {mutableStateOf<String?>(null)}
 
@@ -94,8 +95,7 @@ fun UnoApp(
             creating = false
         } else if(creating) {
             delay(8_000)
-            goHome()
-            error = "No lobby received. Check that the server is running and try again."
+            resetConnection("No lobby received. Please reconnect.")
         }
     }
 
@@ -106,19 +106,17 @@ fun UnoApp(
         } else if (starting) {
             //if game info does not arrive within 8 sec, we display an error
             delay(8_000)
-
-            starting = false
-            error = "No game information received from the server"
+            resetConnection("No game information received. Please reconnect.")
         }
     }
 
     // for now we prevent the host from leaving while their start request is being processed
     BackHandler(enabled = room != null || creating || leaving || starting){
-        if(!starting) {
+        if(!starting && !leaving) {
             if (room != null) {
                 requestLeave()
-            } else if (!leaving) {
-                goHome()
+            } else if (creating) {
+                resetConnection("request cancelled. Please reconnect.")
             }
         }
     }
@@ -142,9 +140,14 @@ fun UnoApp(
 
                     val thisAttempt = attempt
 
-                    createRoom(name) { codeFromServer ->
+                    createRoom(name) { codeFromServer, createError ->
                         if (attempt == thisAttempt) {
-                            acceptedCode = codeFromServer
+                            if(codeFromServer != null) {
+                                acceptedCode = codeFromServer
+                            } else {
+                                goHome()
+                                error = createError ?: "Could not create room"
+                            }
                         }
                     }
                 }

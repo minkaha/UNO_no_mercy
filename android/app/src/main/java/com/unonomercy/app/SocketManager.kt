@@ -33,7 +33,14 @@ class SocketManager {
     // keyword private means that other parts of the application cannot directly access this variable.
     //They will need to use the functions provided by SocketManager. (encapsulation)
     private val socket: Socket = IO.socket(
-        URI.create("http://10.0.2.2:3000")
+        URI.create("http://10.0.2.2:3000"),
+        IO.Options().apply{
+            //teh socket will not automatically reconnect after losing the connection
+            reconnection = false
+
+            // when we create a new connection, we don't reuse an old connection manager
+            forceNew = true
+        }
     )
     private val mainThread = Handler(Looper.getMainLooper())
     private var closed = false
@@ -44,24 +51,104 @@ class SocketManager {
         }
     }
 
+    private var connectionListener: ((Boolean, String?) -> Unit)? = null
+
+    private fun connectionFailed(message: String) {
+        //invoke() executes a function stored inside a variable
+        // ?. prevents us from executing it if no listener has been registered yet
+        updateUi{connectionListener?.invoke(false, message)}
+    }
+
+    //reusable request function
+    private fun sendRequest(
+        event: String,
+        data: JSONObject,
+        onReply: (JSONObject) -> Unit
+    ){
+        //Check that we are connected to the server
+        if(!socket.connected()) {
+            connectionFailed("Server is not connected")
+            return
+        }
+
+        socket.emit(
+            event,
+            data,
+
+            object : AckWithTimeout(5000) {
+
+                override fun onTimeout() {
+
+                    connectionFailed(
+                        "No server response. Please reconnect."
+                    )
+                }
+
+                override fun onSuccess(vararg args: Any?) {
+
+                    val reply = args.firstOrNull() as? JSONObject
+
+                    if (reply == null || reply.opt("ok") !is Boolean) {
+
+                        connectionFailed(
+                            "Invalid server response. Please reconnect."
+                        )
+
+                        return
+                    }
+
+                    updateUi {
+                        onReply(reply)
+                    }
+                }
+            }
+        )
+    }
+
+    //helper function to create and join rooms
+    private fun requestRoom(
+        event: String,
+        data: JSONObject,
+        onResult: (String?, String?) -> Unit
+    ){
+        sendRequest(event, data) { reply ->
+            if(reply.optBoolean("ok")) {
+                val code = reply.optString("code")
+                if(code.isBlank()) {
+                    connectionFailed("Invalid room code received")
+                } else {
+                    onResult(code, null)
+                }
+            } else {
+                onResult(null, reply.optString("error", "Room request failed"))
+            }
+        }
+    }
+
     fun getPlayerId(): String? {
         return socket.id()
     }
 
-    fun connect(){
+    fun connect(
+        onConnectionChanged: (Boolean, String?) -> Unit
+    ){
+        connectionListener = onConnectionChanged
 
         // this tells the application what to do when a connection is established successfully
         socket.on(Socket.EVENT_CONNECT) {
             Log.d("SocketManager", "Connected to server")
+            updateUi{ onConnectionChanged(true, null)}
         }
 
         // if something goes wrong, the application records an error message
         socket.on(Socket.EVENT_CONNECT_ERROR) {
            args -> Log.e("SocketManager", "Connection error: ${args.firstOrNull()}")
+            connectionFailed("Could not connect to server")
         }
 
         socket.on(Socket.EVENT_DISCONNECT) {
             Log.d("SocketManager", "Disconnected from server")
+            connectionFailed("Connection to server lost")
         }
 
         socket.connect()
@@ -69,6 +156,12 @@ class SocketManager {
 
     // removes events listeners and closes the connection
     fun disconnect() {
+        //closed variable prevents callbacks belonging to an old connection
+        // from updating the application after that connection has been discarded.
+        if(closed) return
+
+        closed = true
+
         socket.off()
         socket.disconnect()
     }
@@ -105,54 +198,26 @@ class SocketManager {
 
             //hands all three values to whoever registered the listener
             // this callback can run repeatedly as players join or leave the room
-            onRoomUpdated(code, hostId, players)
+            updateUi{
+                onRoomUpdated(code, hostId, players)
+            }
         }
     }
 
     // the second input onRoomCreated is a callback,
     // which means a function that createRoom can call later,
     // when the server replies
-    fun createRoom(playerName: String, onRoomCreated: (String) -> Unit ){
-        //checks that a connection exists
-        if(!socket.connected()) {
-            Log.e("SocketManager", "Server is not connected")
-            return  //stop the function if we are not connected
-        }
+    fun createRoom(
+        playerName: String,
+        onResult: (String?, String?) -> Unit
+    ){
 
         //creates empty JSON object
         val data = JSONObject()
         //adds player's name to the JSON object
         data.put("name", playerName)
 
-        //send request to the server
-        socket.emit(
-            "create_room",
-            data,
-            // wait up to 5sec for ack
-            object: AckWithTimeout(5000) {
-
-                //executes if no ack arrives in time
-                override fun onTimeout() {
-                    Log.e("SocketManager", "No server response")
-                }
-
-                //executes if ack arrives
-                //when SocketManager receives a successful reply, it extracts the real room code.
-                override fun onSuccess(vararg args: Any?) {
-                    // take teh first item the server sent and read it as a JSON object
-                    // if it is null then it doesn't crash, it just returns
-                    val reply = args.firstOrNull() as? JSONObject ?: return
-
-                    // check if server said creation succeeded
-                    if(reply.optBoolean("ok")) {
-                        // reads the code string
-                        val code = reply.optString("code")
-                        Log.d("SocketManager", "Created room with code $code")
-                        onRoomCreated(code)
-                    }
-                }
-            }
-        )
+        requestRoom("create_room", data, onResult)
     }
 
     fun joinRoom(
@@ -164,107 +229,41 @@ class SocketManager {
         // The two strings represent the room code and a possible error message.
         onResult: (String?, String?) -> Unit
     ){
-        //Check that we are connected to the server
-        if(!socket.connected()) {
-            onResult(null, "Server is not connected")
-            return
-        }
 
         //prepare the info to send
         val data = JSONObject()
         data.put("name", playerName)
         data.put("code", roomCode)
 
-        //send request to the server
-        socket.emit(
-            "join_room",
-            data,
-            object : AckWithTimeout(5000){
-
-                override fun onTimeout() {
-                    onResult(null, "No server response")
-                }
-
-                override fun onSuccess(vararg args: Any?) {
-                    val reply = args.firstOrNull() as? JSONObject
-
-                    if(reply == null) {
-                        onResult(null, "Invalid server response")
-                        return
-                    }
-
-                    if(reply.optBoolean("ok")){
-                        val code = reply.optString("code")
-                        onResult(code, null)
-                    } else {
-                        val error = reply.optString(
-                            "error",
-                            "Could not join room"
-                        )
-
-                        onResult(null, error)
-                    }
-                }
-            }
-        )
+        requestRoom("join_room", data, onResult)
     }
 
     fun leaveRoom(onResult: (String?) -> Unit) {
 
-        if(!socket.connected()) {
-            onResult("Server is not connected")
-            return
-        }
-
-        socket.emit(
+        sendRequest(
             "leave_room",
-            JSONObject(),
-            object: AckWithTimeout(5000){
-                override fun onTimeout() {
-                    onResult("No server response")
-                }
-
-                override fun onSuccess(vararg args: Any?) {
-                    val reply = args.firstOrNull() as? JSONObject
-
-                    if(reply?.optBoolean("ok") == true) {
-                        onResult(null)
-                    } else {
-                        onResult("Could not leave room")
-                    }
-                }
+            JSONObject()
+        ) { reply ->
+            if(reply.optBoolean("ok")){
+                onResult(null)
+            } else {
+                onResult(reply.optString("error", "Could not leave room"))
             }
-        )
+        }
     }
 
     // the host sends a request to the server to start the game
     fun startGame(onResult: (String?) -> Unit) {
-        if(!socket.connected()) {
-            onResult("Server is not connected")
-            return
-        }
-
-        socket.emit(
+        sendRequest(
             "start_game",
-            JSONObject(),
-
-            object: AckWithTimeout(5000) {
-                override fun onTimeout() {
-                    onResult("No server response")
-                }
-
-                override fun onSuccess(vararg args: Any?) {
-                    val reply = args.firstOrNull() as? JSONObject
-                    if(reply?.optBoolean("ok") == true) {
-                        onResult(null)
-                    } else {
-                        onResult(
-                            reply?.optString("error", "Could not start the game"))
-                            ?: "Invalid server response"
-                    }
-                }
+            JSONObject()
+        ) { reply ->
+            if(reply.optBoolean("ok")){
+                onResult(null)
+            } else {
+                onResult(reply.optString("error", "Could not start game"))
             }
-        )
+        }
     }
 
     // every player listens for a message coming from the server that the game can start
@@ -281,7 +280,9 @@ class SocketManager {
                 currentTurnId = currentTurnId
             )
 
-            onGameStarted(gameStart)
+            updateUi {
+                onGameStarted(gameStart)
+            }
         }
     }
 
