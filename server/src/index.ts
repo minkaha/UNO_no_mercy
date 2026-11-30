@@ -1,8 +1,16 @@
 import { createServer } from "http";
 import { Server, Socket } from "socket.io";
+import { Card, Player, dealGame } from "./deck";
 
-type Player = { id: string; name: string };
-type Room = { code: string; hostId: string; players: Player[]; started: boolean };
+type Room = {
+  code: string;
+  hostId: string;
+  players: Player[];
+  started: boolean;
+  drawPile: Card[];      // cards still to be drawn
+  discardPile: Card[];   // cards already played; the LAST one is the top card
+  currentTurnId: string; // socket id of whoever plays now
+};
 
 const MAX_PLAYERS = 6;
 const MIN_PLAYERS = 2;
@@ -27,7 +35,8 @@ function broadcastRoom(room: Room) {
   io.to(room.code).emit("room_updated", {
     code: room.code,
     hostId: room.hostId,
-    players: room.players,
+    // only id and name: NEVER send the hands to everyone!
+    players: room.players.map((p) => ({ id: p.id, name: p.name })),
   });
 }
 
@@ -75,7 +84,7 @@ io.on("connection", (socket: Socket) => {
     
     //prevent a player from creating a room if they are already in one
     if(socket.data.roomCode) {
-      return ack?.apply({
+      return ack?.({
         ok:false,
         error: "You are already in a room. Leave it before creating a new one."
       });
@@ -85,8 +94,11 @@ io.on("connection", (socket: Socket) => {
     const room: Room = {
       code,
       hostId: socket.id,
-      players: [{ id: socket.id, name: data?.name || "Player" }],
+      players: [{ id: socket.id, name: data?.name || "Player", hand: [] }],
       started: false,
+      drawPile: [],
+      discardPile: [],
+      currentTurnId: "",
     };
     rooms.set(code, room);
     socket.join(code);
@@ -100,9 +112,9 @@ io.on("connection", (socket: Socket) => {
 
     //prevent a player from creating a room if they are already in one
     if(socket.data.roomCode) {
-      return ack?.apply({
+      return ack?.({
         ok:false,
-        error: "You are already in a room. Leave it before creating a new one."
+        error: "You are already in a room. Leave it before joining another one."
       });
     }
     
@@ -111,7 +123,7 @@ io.on("connection", (socket: Socket) => {
     if (room.started) return ack?.({ ok: false, error: "Game already started" });
     if (room.players.length >= MAX_PLAYERS) return ack?.({ ok: false, error: "Room is full" });
 
-    room.players.push({ id: socket.id, name: data.name || "Player" });
+    room.players.push({ id: socket.id, name: data.name || "Player", hand: [] });
     socket.join(room.code);
     socket.data.roomCode = room.code;
     ack?.({ ok: true, code: room.code });
@@ -131,14 +143,19 @@ io.on("connection", (socket: Socket) => {
     room.started = true;
     ack?.({ ok: true });
 
-    // TODO (Agnese's deck code goes here): build deck, shuffle, deal 7 each.
-    // Each player must receive ONLY their own hand.
+    // build the deck, shuffle it, deal 7 cards each and flip the first card
+    const { drawPile, discardPile } = dealGame(room.players);
+    room.drawPile = drawPile;
+    room.discardPile = discardPile;
+    room.currentTurnId = room.players[0].id;
+
+    // each player receives ONLY their own hand
     for (const p of room.players) {
       io.to(p.id).emit("game_started", {
         code: room.code,
-        yourHand: [],        // placeholder until the deck exists
-        topCard: null,
-        currentTurnId: room.players[0].id,
+        yourHand: p.hand,
+        topCard: room.discardPile[room.discardPile.length - 1],
+        currentTurnId: room.currentTurnId,
       });
     }
   });
@@ -148,10 +165,16 @@ io.on("connection", (socket: Socket) => {
     ack?.({ ok: true });
   });
 
-  socket.on("disconnect", () => {
+  socket.on("disconnect", (reason) => {
+    console.log("disconnected:", socket.id, "reason:", reason);
     removePlayerFromRoom(socket);
   });
 
 });
 
-httpServer.listen(3000, () => console.log("Server running on port 3000"));
+export { httpServer, io, rooms };
+
+// start listening only when run directly, not when imported by tests
+if (require.main === module) {
+  httpServer.listen(3000, () => console.log("Server running on port 3000"));
+}

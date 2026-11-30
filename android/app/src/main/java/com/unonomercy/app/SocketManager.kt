@@ -146,8 +146,8 @@ class SocketManager {
             connectionFailed("Could not connect to server")
         }
 
-        socket.on(Socket.EVENT_DISCONNECT) {
-            Log.d("SocketManager", "Disconnected from server")
+        socket.on(Socket.EVENT_DISCONNECT) { args ->
+            Log.d("SocketManager", "Disconnected, reason: ${args.firstOrNull()}")
             connectionFailed("Connection to server lost")
         }
 
