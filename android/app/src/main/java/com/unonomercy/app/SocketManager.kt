@@ -260,24 +260,80 @@ class SocketManager {
         }
     }
 
-    // every player listens for a message coming from the server that the game can start
-    fun listenForGameStart(onGameStarted: (GameStartState) -> Unit){
-        socket.on("game_started"){ args ->
-            val data = args.firstOrNull() as? JSONObject ?: return@on
-            val code = data.optString("code")
-            val currentTurnId = data.optString("currentTurnId")
+    // convert JSON obj received from the server into kotlin GameCard
+    private fun readCard(data: JSONObject): GameCard {
+        return GameCard(
+            id = data.getString("id"),
+            color = data.getString("color"),
+            value = data.getString("value")
+        )
+    }
 
-            if(code.isBlank() || currentTurnId.isBlank()) { return@on}
+    // convert the complete JSON message into a GameStartState
+    private fun readGameState(data: JSONObject): GameStartState {
+        val handArray = data.getJSONArray("yourHand")
+        val hand = mutableListOf<GameCard>()
 
-            val gameStart = GameStartState(
-                code = code,
-                currentTurnId = currentTurnId
+        //read every card in the player's private hand
+        for(index in 0 until handArray.length()){
+            val card = handArray.getJSONObject(index)
+            hand.add(readCard(card))
+        }
+
+
+        val playerArray = data.getJSONArray("players")
+        val players = mutableListOf<GamePlayer>()
+
+        // read public info about each player
+        for(index in 0 until playerArray.length()) {
+            val player = playerArray.getJSONObject(index)
+
+            players.add(
+                GamePlayer(
+                    id = player.getString("id"),
+                    name = player.getString("name"),
+                    cardCount = player.getInt("cardCount")
+                )
             )
+        }
 
-            updateUi {
-                onGameStarted(gameStart)
+        return GameStartState(
+            code = data.getString("code"),
+            currentTurnId = data.getString("currentTurnId"),
+            yourHand = hand,
+            topCard = readCard(data.getJSONObject("topCard")),
+            players = players,
+            drawPileCount = data.getInt("drawPileCount"),
+            winnerId = if(data.isNull("winnerId")) {
+                null
+            } else {
+                data.getString("winnerId")
+            }
+        )
+    }
+
+    // reusable listener for game-state messages
+    private fun listenForGameState(
+        event: String,
+        onGameStateReceived: (GameStartState) -> Unit
+    ){
+        socket.on(event) { args ->
+            val data = args.firstOrNull() as? JSONObject ?: return@on
+
+            try {
+                val gameState = readGameState(data)
+
+                updateUi{ onGameStateReceived(gameState)}
+            } catch (e: org.json.JSONException){
+                Log.e("SocketManager", "Invalid game state", e)
+                connectionFailed("Invalid game information received.")
             }
         }
+    }
+
+    // Listen for the beginning of the match .
+    fun listenForGameStart(onGameStarted: (GameStartState) -> Unit) {
+        listenForGameState("game_started", onGameStarted)
     }
 
 }
