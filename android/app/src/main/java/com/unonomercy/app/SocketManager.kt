@@ -22,12 +22,6 @@ data class RoomState(
     val players: List <LobbyPlayer>
 )
 
-// just a draft, it will have to contain cards, turn, penalties, etc.
-data class GameStartState(
-    val code: String,
-    val currentTurnId: String
-)
-
 class SocketManager {
     //prepare the object that will communicate with the server
     // keyword private means that other parts of the application cannot directly access this variable.

@@ -10,6 +10,7 @@ type Room = {
   drawPile: Card[];      // cards still to be drawn
   discardPile: Card[];   // cards already played; the LAST one is the top card
   currentTurnId: string; // socket id of whoever plays now
+  winnerId: string | null;     // socket id of the winner, if any
 };
 
 const MAX_PLAYERS = 6;
@@ -38,6 +39,36 @@ function broadcastRoom(room: Room) {
     // only id and name: NEVER send the hands to everyone!
     players: room.players.map((p) => ({ id: p.id, name: p.name })),
   });
+}
+
+// send a complete game state to a player (only their own hand, not others')
+function sendGameState(
+  room: Room,
+  event: "game_started" | "game_updated"
+) {
+
+  const topCard = room.discardPile[room.discardPile.length - 1];
+  if(!topCard) return;
+
+  //info visible to everyone
+  const publicPlayers = room.players.map((p) => ({
+    id: p.id,
+    name: p.name,
+    cardCount: p.hand.length,
+  }));
+
+  // each player receives their own private hand
+  for(const p of room.players){
+    io.to(p.id).emit(event, {
+      code: room.code,
+      yourHand: p.hand,
+      topcard: topCard,
+      currentTurnId: room.currentTurnId,
+      players: publicPlayers,
+      drawPileCount: room.drawPile.length,
+      winnerId: room.winnerId,
+    });
+  }
 }
 
 // when a player leaves a room, he has to be disconnected from the server
@@ -99,6 +130,7 @@ io.on("connection", (socket: Socket) => {
       drawPile: [],
       discardPile: [],
       currentTurnId: "",
+      winnerId: null,
     };
     rooms.set(code, room);
     socket.join(code);
@@ -150,14 +182,7 @@ io.on("connection", (socket: Socket) => {
     room.currentTurnId = room.players[0].id;
 
     // each player receives ONLY their own hand
-    for (const p of room.players) {
-      io.to(p.id).emit("game_started", {
-        code: room.code,
-        yourHand: p.hand,
-        topCard: room.discardPile[room.discardPile.length - 1],
-        currentTurnId: room.currentTurnId,
-      });
-    }
+    sendGameState(room, "game_started");
   });
 
   socket.on("leave_room", (data: unknown, ack?: Function) => {
