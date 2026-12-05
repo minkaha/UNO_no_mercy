@@ -336,4 +336,62 @@ class SocketManager {
         listenForGameState("game_started", onGameStarted)
     }
 
+    fun listenForGameUpdates(
+        onGameUpdated: (GameStartState) -> Unit
+    ) {
+        listenForGameState(
+            "game_updated",
+            onGameUpdated
+        )
+    }
+
+    // reusable function for Gameplay requests
+    private fun requestGameAction(
+        event: String,
+        data: JSONObject,
+        onResult: (String?) -> Unit
+    ){
+        sendRequest(event, data) { reply ->
+            if(reply.optBoolean("ok")) {
+                onResult(null)
+            } else {
+                onResult(
+                    reply.optString(
+                        "error",
+                        "Game action failed"
+                    )
+                )
+            }
+        }
+    }
+
+    // request to play a specific card
+    fun playCard(
+        cardId: String,
+        onResult: (String?) -> Unit
+    ) {
+        val data = JSONObject()
+
+        data.put("cardId", cardId)
+
+        requestGameAction(
+            "play_card",
+            data,
+            onResult
+        )
+    }
+
+    // Request to draw a card
+    fun drawCard(
+        onResult: (String?) -> Unit
+    ) {
+        requestGameAction(
+            "draw_card",
+            JSONObject(),
+            onResult
+        )
+    }
+
+    fun listenForGameUpdates(function: Any) {}
+
 }

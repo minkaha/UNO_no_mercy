@@ -20,6 +20,10 @@ fun UnoApp(
     //the function takes a callback that could possibly receive an error message
     leaveRoom: ((String?)-> Unit) -> Unit,
     startGame: ((String?) -> Unit) -> Unit,
+
+    playCard:(String, (String?) -> Unit) -> Unit,
+    drawCard: ((String?) -> Unit) -> Unit,
+
     resetConnection: (String) -> Unit
 ) {
     var acceptedCode by remember {mutableStateOf<String?>(null)}
@@ -42,6 +46,9 @@ fun UnoApp(
     //variable leaving tells the application whether a player is currently waiting to start a match
     var starting by remember {mutableStateOf(false)}
 
+    // variable tells the application wether a player us waiting for the server to respond to a gameplay action
+    var acting by remember {mutableStateOf(false)}
+
     // Use the latest room received from the server,
     // but only if its code corresponds to the room that I successfully created or joined.
     val room = latestRoom?.takeIf { it.code == acceptedCode }
@@ -57,12 +64,13 @@ fun UnoApp(
         createRoomError = null
         joinRoomError = null
         starting = false
+        acting = false
     }
 
     //goHome() simply changes the screen.
     //requestLeave() communicates with the server and changes the screen only when leaving succeeds.
     fun requestLeave() {
-        if(leaving || starting) return
+        if(leaving || starting || acting) return
 
         leaving = true
         error = null
@@ -97,6 +105,31 @@ fun UnoApp(
         }
     }
 
+    fun requestGameAction(
+        action: ((String?) -> Unit) -> Unit
+    ) {
+        val currentGame = game ?: return
+
+        // do not send overlapping requests
+        if(acting || leaving || starting) return
+
+        // do not perform an action during another player's turn
+        if(currentGame.currentTurnId != myPlayerId) return
+
+        // do not continue playing after the game ends
+        if(currentGame.winnerId != null) return
+
+        acting = true
+        error = null
+
+        action{ actionError ->
+            acting = false
+            if(actionError != null) {
+                error = actionError
+            }
+        }
+    }
+
     //give the user a way to retry if server never finishes responding
     LaunchedEffect(creating, room, attempt) {
         if(room != null){
@@ -120,7 +153,7 @@ fun UnoApp(
 
     // for now we prevent the host from leaving while their start request is being processed
     BackHandler(enabled = room != null || creating || leaving || starting){
-        if(!starting && !leaving) {
+        if(!starting && !leaving && !acting) {
             if (room != null) {
                 requestLeave()
             } else if (creating) {
@@ -191,17 +224,22 @@ fun UnoApp(
     } else if (game != null) {
         GameScreen(
             modifier = modifier,
-            roomCode = room.code,
-
-            currentTurnName = room.players.firstOrNull{
-                it.id == game.currentTurnId
-            }?.name ?: "Unknown player",
-
-            isMyTurn = myPlayerId == game.currentTurnId,
+            game = game,
+            myPlayerId = myPlayerId,
             leaving = leaving,
+            acting = acting,
             error = error,
-
-            onBack = {requestLeave()}
+            onBack = {requestLeave()},
+            onPlayCard = {cardId ->
+                requestGameAction { onResult ->
+                    playCard(cardId, onResult)
+                }
+            },
+            onDrawCard = {
+                requestGameAction { onResult ->
+                    drawCard(onResult)
+                }
+            }
         )
     } else {
 

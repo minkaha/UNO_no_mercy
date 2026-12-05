@@ -84,8 +84,18 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        //receive the initial game state
         socketManager.listenForGameStart { gameStart ->
-            if(connected){ latestGameStart = gameStart }
+            if(connected && latestRoom?.code == gameStart.code){
+                latestGameStart = gameStart
+            }
+        }
+
+        // receive updated info during game
+        socketManager.listenForGameUpdates { gameUpdate ->
+            if(connected && latestRoom?.code == gameUpdate.code){
+                latestGameStart = gameUpdate
+            }
         }
 
         //socketManager.connect() starts the connection.
@@ -156,6 +166,14 @@ class MainActivity : ComponentActivity() {
                                 socketManager.startGame { startError ->
                                     onResult(startError)
                                 }
+                            },
+
+                            playCard = { cardId, onResult ->
+                                socketManager.playCard(cardId, onResult)
+                            },
+
+                            drawCard = { onResult ->
+                                socketManager.drawCard(onResult)
                             }
                         )
                     } else {
