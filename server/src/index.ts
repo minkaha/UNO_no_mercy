@@ -205,6 +205,32 @@ io.on("connection", (socket: Socket) => {
     sendGameState(room, "game_started");
   });
 
+  socket.on("play_card", (data: {cardId: string}, ack?: Function) => {
+    const room = rooms.get(socket.data.roomCode);
+
+    if(!room || !room.started){ // stops if there's no room or game hasn't begun
+      return ack?.apply({ok: false, error: "No game running"});
+    }
+
+    if(room.currentTurnId !== socket.id){ // compares "whose turn it is" with "who sent this message"
+      return ack?.({ok: false, error: "Not your turn"});
+    }
+
+    // checks it doesn't use a card in someone else's hand or the draw pile
+    const player = room.players.find((p) => p.id === socket.id); 
+    if(!player){
+      return ack?.({ ok: false, error: "Player not found"});
+    }
+
+    const card = player.hand.find((c) => c.id === data?.cardId);
+    if(!card){
+      return ack?.({ ok: false, error: "You don't have that card"});
+    }
+
+    ack?.({ ok: true }); // TEMPORARY: we don't move the card yet
+
+  });
+
   socket.on("leave_room", (data: unknown, ack?: Function) => {
     removePlayerFromRoom(socket);
     ack?.({ ok: true });

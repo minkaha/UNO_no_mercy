@@ -161,3 +161,33 @@ test("disconnect behaves like leaving", async () => {
   const room = await update;
   assert.equal(room.players.length, 1);
 });
+
+test("play_card: rejected when it is not your turn", async () => {
+  const host = await connect();
+  const guest = await connect();
+  const { code } = await request(host, "create_room", { name: "H" });
+  await request(guest, "join_room", { code, name: "G" });
+  await request(host, "start_game");
+
+  const reply = await request(guest, "play_card", { cardId: "x" });
+  assert.equal(reply.ok, false);
+  assert.equal(reply.error, "Not your turn");
+});
+
+test("play_card: rejected when the card is not in your hand", async () => {
+  const host = await connect();
+  const guest = await connect();
+  const { code } = await request(host, "create_room", { name: "H" });
+  await request(guest, "join_room", { code, name: "G" });
+  await request(host, "start_game");
+
+  const room = rooms.get(code)!;
+  room.players[0].hand = [{ id: "mine", color: "red", value: "9" }];
+
+  const fake = await request(host, "play_card", { cardId: "nope" });
+  assert.equal(fake.ok, false);
+  assert.equal(fake.error, "You don't have that card");
+
+  const real = await request(host, "play_card", { cardId: "mine" });
+  assert.equal(real.ok, true);
+});
