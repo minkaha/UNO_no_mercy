@@ -1,6 +1,6 @@
 import { createServer } from "http";
 import { Server, Socket } from "socket.io";
-import { Card, Player, dealGame } from "./deck";
+import { Card, Color, Player, dealGame } from "./deck";
 
 type Room = {
   code: string;
@@ -11,6 +11,10 @@ type Room = {
   discardPile: Card[];   // cards already played; the LAST one is the top card
   currentTurnId: string; // socket id of whoever plays now
   winnerId: string | null;     // socket id of the winner, if any
+  direction: 1 | -1;           // 1 = clockwise, -1 = after a reverse
+  currentColor: Color;         // active color (a wild's own color is "wild")
+  turnTimer: NodeJS.Timeout | null; // used in the next step
+  turnEndsAt: number;     // timestamp in ms, 0 = no timer
 };
 
 const MAX_PLAYERS = 6;
@@ -67,6 +71,9 @@ function sendGameState(
       players: publicPlayers,
       drawPileCount: room.drawPile.length,
       winnerId: room.winnerId,
+      direction: room.direction,
+      currentColor: room.currentColor,
+      turnEndsAt: room.turnEndsAt,
     });
   }
 }
@@ -107,6 +114,12 @@ function removePlayerFromRoom(socket: Socket) {
   }
 }
 
+export function advanceTurn(room: Room, steps = 1) {
+  const n = room.players.length;
+  const i = room.players.findIndex((p) => p.id === room.currentTurnId);
+  room.currentTurnId = room.players[(((i + room.direction * steps) % n) + n) % n].id;
+}
+
 io.on("connection", (socket: Socket) => {
   console.log("connected:", socket.id);
 
@@ -131,6 +144,10 @@ io.on("connection", (socket: Socket) => {
       discardPile: [],
       currentTurnId: "",
       winnerId: null,
+      direction: 1,
+      currentColor: "wild",
+      turnTimer: null,
+      turnEndsAt: 0,
     };
     rooms.set(code, room);
     socket.join(code);
@@ -180,6 +197,9 @@ io.on("connection", (socket: Socket) => {
     room.drawPile = drawPile;
     room.discardPile = discardPile;
     room.currentTurnId = room.players[0].id;
+
+    room.direction = 1;
+    room.currentColor = discardPile[0].color;
 
     // each player receives ONLY their own hand
     sendGameState(room, "game_started");

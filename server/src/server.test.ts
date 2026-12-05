@@ -2,7 +2,22 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { AddressInfo } from "net";
 import { io as Client, Socket } from "socket.io-client";
-import { httpServer, io, rooms } from "./index";
+import { httpServer, io, rooms, advanceTurn } from "./index";
+
+test("advanceTurn: clockwise, skip, wrap-around and reverse", () => {
+  const room: any = {
+    players: [{id: "a"}, {id: "b"}, {id: "c"}],
+    currentTurnId : "a",
+    direction: 1,
+  };
+  advanceTurn(room);
+  assert.equal(room.currentTurnId, "b");
+  advanceTurn(room, 2); // skip : b -> c -> a (wraps)
+  assert.equal(room.currentTurnId, "a");
+  room.direction = -1;
+  advanceTurn(room); // reversed : a -> c
+  assert.equal(room.currentTurnId, "c");
+});
 
 let url = "";
 const clients: Socket[] = [];
