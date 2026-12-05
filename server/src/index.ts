@@ -62,7 +62,7 @@ function sendGameState(
     io.to(p.id).emit(event, {
       code: room.code,
       yourHand: p.hand,
-      topcard: topCard,
+      topCard,
       currentTurnId: room.currentTurnId,
       players: publicPlayers,
       drawPileCount: room.drawPile.length,
