@@ -191,3 +191,49 @@ test("play_card: rejected when the card is not in your hand", async () => {
   const real = await request(host, "play_card", { cardId: "mine" });
   assert.equal(real.ok, true);
 });
+
+test("start_game: turnEndsAt is sent in the future", async () => {
+  const host = await connect();
+  const guest = await connect();
+  const { code } = await request(host, "create_room", { name: "H" });
+  await request(guest, "join_room", { code, name: "G" });
+
+  const started = waitFor(host, "game_started");
+  await request(host, "start_game");
+  const state = await started;
+
+  assert.ok(state.turnEndsAt > Date.now() - 50); // not 0, not in the past
+});
+
+test("timeout: current player draws 1 card and the turn passes", async () => {
+  const host = await connect();
+  const guest = await connect();
+  const { code } = await request(host, "create_room", { name: "H" });
+  await request(guest, "join_room", { code, name: "G" });
+
+  const updated = waitFor(guest, "game_updated");
+  await request(host, "start_game");
+  const state = await updated; // arrives after ~300 ms
+
+  assert.equal(state.currentTurnId, guest.id);                  // turn moved to guest
+  const hostPublic = state.players.find((p: any) => p.id === host.id);
+  assert.equal(hostPublic.cardCount, 8);                        // host drew 1 card
+  assert.equal(state.yourHand.length, 7);                       // guest unchanged
+});
+
+test("leaving on your turn passes the turn to the other player", async () => {
+  const a = await connect();
+  const b = await connect();
+  const c = await connect();
+  const { code } = await request(a, "create_room", { name: "A" });
+  await request(b, "join_room", { code, name: "B" });
+  await request(c, "join_room", { code, name: "C" });
+  await request(a, "start_game");              // it's A's turn
+
+  const updated = waitFor(b, "game_updated");
+  a.disconnect();
+  const state = await updated;
+
+  assert.equal(state.currentTurnId, b.id);
+  assert.equal(state.players.length, 2);
+});

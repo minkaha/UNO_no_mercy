@@ -94,6 +94,10 @@ function removePlayerFromRoom(socket: Socket) {
 
   if(!room) return;
 
+  const hadTurn = room.started && room.currentTurnId === socket.id
+  if (hadTurn) 
+    advanceTurn(room);
+
   //remove player from the list --> filter out the player 
   // whose ID is different from the ID of the player who is leaving.
   room.players = room.players.filter(
@@ -103,6 +107,7 @@ function removePlayerFromRoom(socket: Socket) {
   //delete the room if empty
   if(room.players.length === 0) {
     rooms.delete(roomCode);
+    clearTurnTimer(room);
   } else {
     //if the host left, assign a new host
     if(room.hostId === socket.id) {
@@ -111,6 +116,18 @@ function removePlayerFromRoom(socket: Socket) {
 
     //send updated lobby to remaining players
     broadcastRoom(room);
+
+    if(room.started){
+      if(room.players.length > 1){
+        if(hadTurn) startTurnTimer(room); // only restart if the turn changed
+        sendGameState(room, "game_updated");
+      }
+      else if(room.players.length === 1) {
+        clearTurnTimer(room);
+        room.winnerId = room.players[0].id;
+        sendGameState(room, "game_updated");
+      }
+    }
   }
 }
 
@@ -118,6 +135,36 @@ export function advanceTurn(room: Room, steps = 1) {
   const n = room.players.length;
   const i = room.players.findIndex((p) => p.id === room.currentTurnId);
   room.currentTurnId = room.players[(((i + room.direction * steps) % n) + n) % n].id;
+}
+
+const TURN_MS = 30000; // PUT 120000 ONCE TESTS PASS --- FOR NOW KEEP FOR TEST PERFORMANCE REASONS
+
+function clearTurnTimer(room: Room){
+  if(room.turnTimer) clearTimeout(room.turnTimer);
+  room.turnTimer = null;
+  room.turnEndsAt = 0;
+}
+
+function startTurnTimer(room: Room){
+  clearTurnTimer(room); // always cancel the old timer first
+
+  room.turnEndsAt = Date.now() + TURN_MS;
+  room.turnTimer = setTimeout(() => {
+    const player = room.players.find((p) => p.id === room.currentTurnId);
+    const card = room.drawPile.pop();
+    if(player && card) player.hand.push(card);
+
+    endTurn(room);
+  }, TURN_MS);
+}
+
+// !!!
+// after a valid play or draw, call endTurn(room); don't call advanceTurn.
+
+export function endTurn(room: Room, steps = 1){
+  advanceTurn(room, steps);
+  startTurnTimer(room); // clears old timer
+  sendGameState(room, "game_updated");
 }
 
 io.on("connection", (socket: Socket) => {
@@ -201,6 +248,8 @@ io.on("connection", (socket: Socket) => {
     room.direction = 1;
     room.currentColor = discardPile[0].color;
 
+    startTurnTimer(room);
+
     // each player receives ONLY their own hand
     sendGameState(room, "game_started");
   });
@@ -209,7 +258,7 @@ io.on("connection", (socket: Socket) => {
     const room = rooms.get(socket.data.roomCode);
 
     if(!room || !room.started){ // stops if there's no room or game hasn't begun
-      return ack?.apply({ok: false, error: "No game running"});
+      return ack?.({ok: false, error: "No game running"});
     }
 
     if(room.currentTurnId !== socket.id){ // compares "whose turn it is" with "who sent this message"
@@ -249,3 +298,4 @@ export { httpServer, io, rooms };
 if (require.main === module) {
   httpServer.listen(3000, () => console.log("Server running on port 3000"));
 }
+
