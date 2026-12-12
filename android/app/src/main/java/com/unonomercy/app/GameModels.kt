@@ -23,5 +23,9 @@ data class GameStartState(
     val topCard: GameCard,
     val players: List<GamePlayer>,
     val drawPileCount: Int,
-    val winnerId: String? = null
+    val winnerId: String? = null,
+
+    val currentColor: String = "wild",
+    val direction: Int = 1,
+    val turnEndsAt: Long = 0
 )

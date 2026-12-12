@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.tooling.preview.Preview
 import com.unonomercy.app.ui.theme.UNO_no_mercyTheme
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.delay
 
 @Composable
 fun GameScreen (
@@ -53,6 +54,16 @@ fun GameScreen (
     val isMyTurn =
         myPlayerId == game.currentTurnId &&
         game.winnerId == null
+
+    var secondsLeft by remember { mutableStateOf(OL)}
+
+    LaunchedEffect(game.turnEndsAt){
+        while(game.turnEndsAt > 0 && game.winnerId == null){
+            secondsLeft = maxOf(OL, (game.turnEndsAt - System.currentTimeMillis()) / 1000)
+            delay(1000)
+        }
+        if(game.turnEndsAt == OL) secondsLeft = 0
+    }
 
     val currentTurnName = game.players.firstOrNull {
         it.id == game.currentTurnId
@@ -168,7 +179,9 @@ fun GameScreen (
             shape = RoundedCornerShape(12.dp)
         ) {
             Text(
-                text = turnMessage,
+                text = if(game.turnEndsAt > 0 && game.winnerId == null) 
+                    "$turnMessage (${secondsLeft}s)"
+                else turnMessage,
                 modifier = Modifier.padding(12.dp),
                 color = Color.Black,
                 fontWeight = FontWeight.Bold,
@@ -246,6 +259,10 @@ fun GameScreen (
                         width = 64.dp
                     )
                     Text("Discard")
+                    Text(
+                        "Color: ${game.currentColor}",
+                        fontSize = 12.sp
+                    )
                 }
             }
 

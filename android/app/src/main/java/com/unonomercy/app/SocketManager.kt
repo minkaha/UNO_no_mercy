@@ -309,6 +309,10 @@ class SocketManager {
             } else {
                 data.getString("winnerId")
             }
+
+            currentColor = data.optString("currentColor", "wild"),
+            turnEndsAt = data.optLong("turnEndsAt", 0),
+            direction = data.optInt("direction", 1)
         )
     }
 
