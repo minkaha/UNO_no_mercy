@@ -1,21 +1,14 @@
 import { createServer } from "http";
 import { Server, Socket } from "socket.io";
-import { Card, Color, Player, dealGame } from "./deck";
+import { Card, Color, dealGame } from "./deck";
+import {
+  Room, activePlayers, advanceTurn, checkMercy, drawOne, giveCards, MERCY_LIMIT,
+} from "./room";
+import { PLAYABLE_COLORS, PlayOptions, canPlayCard, playableCards, validatePlay } from "./rules";
+import { applyCardEffect } from "./effects";
 
-type Room = {
-  code: string;
-  hostId: string;
-  players: Player[];
-  started: boolean;
-  drawPile: Card[];      // cards still to be drawn
-  discardPile: Card[];   // cards already played; the LAST one is the top card
-  currentTurnId: string; // socket id of whoever plays now
-  winnerId: string | null;     // socket id of the winner, if any
-  direction: 1 | -1;           // 1 = clockwise, -1 = after a reverse
-  currentColor: Color;         // active color (a wild's own color is "wild")
-  turnTimer: NodeJS.Timeout | null; // used in the next step
-  turnEndsAt: number;     // timestamp in ms, 0 = no timer
-};
+// the tests import advanceTurn from here
+export { advanceTurn };
 
 const MAX_PLAYERS = 6;
 const MIN_PLAYERS = 2;
@@ -59,13 +52,28 @@ function sendGameState(
     id: p.id,
     name: p.name,
     cardCount: p.hand.length,
+    eliminated: !!p.eliminated,
   }));
+
+  // roulette info is PUBLIC: while the victim draws, everybody sees the revealed cards
+  const publicRoulette = room.roulette
+    ? {
+        playerId: room.roulette.playerId,
+        victimId: room.roulette.victimId,
+        phase: room.roulette.phase,
+        color: room.roulette.color,
+        revealed: room.roulette.revealed,
+      }
+    : null;
 
   // each player receives their own private hand
   for(const p of room.players){
+    // which cards can this player play right now? (only meaningful on their turn)
+    const canAct = p.id === room.currentTurnId && !room.winnerId && !room.roulette && !p.eliminated;
     io.to(p.id).emit(event, {
       code: room.code,
       yourHand: p.hand,
+      playableCardIds: canAct ? playableCards(p.hand, room).map((c) => c.id) : [],
       topCard,
       currentTurnId: room.currentTurnId,
       players: publicPlayers,
@@ -74,6 +82,10 @@ function sendGameState(
       direction: room.direction,
       currentColor: room.currentColor,
       turnEndsAt: room.turnEndsAt,
+      pendingDraw: room.pendingDraw,
+      pendingType: room.pendingType,
+      hasDrawn: room.hasDrawn,
+      roulette: publicRoulette,
     });
   }
 }
@@ -95,8 +107,25 @@ function removePlayerFromRoom(socket: Socket) {
   if(!room) return;
 
   const hadTurn = room.started && room.currentTurnId === socket.id
-  if (hadTurn) 
+  const leaver = room.players.find((p) => p.id === socket.id);
+
+  // a roulette cannot continue without its victim: put the revealed cards aside
+  if (room.roulette && room.roulette.victimId === socket.id) {
+    room.setAside.push(...room.roulette.revealed);
+    room.roulette = null;
+    clearRouletteTimer(room);
+  }
+
+  if (hadTurn) {
+    // the penalty belonged to the player who leaves: it does not pass to the next one
+    room.pendingDraw = 0;
+    room.pendingType = null;
+    room.hasDrawn = false;
     advanceTurn(room);
+  }
+
+  // the cards of who leaves come back into the game when the draw pile is empty
+  if (leaver && room.started) room.setAside.push(...leaver.hand);
 
   //remove player from the list --> filter out the player 
   // whose ID is different from the ID of the player who is leaving.
@@ -104,10 +133,11 @@ function removePlayerFromRoom(socket: Socket) {
     (p) => p.id !== socket.id
   );
 
-  //delete the room if empty
+//delete the room if empty
   if(room.players.length === 0) {
     rooms.delete(roomCode);
     clearTurnTimer(room);
+    clearRouletteTimer(room);
   } else {
     //if the host left, assign a new host
     if(room.hostId === socket.id) {
@@ -117,27 +147,30 @@ function removePlayerFromRoom(socket: Socket) {
     //send updated lobby to remaining players
     broadcastRoom(room);
 
-    if(room.started){
-      if(room.players.length > 1){
+    if(room.started && !room.winnerId){
+      const stillIn = activePlayers(room);
+      if(stillIn.length > 1){
         if(hadTurn) startTurnTimer(room); // only restart if the turn changed
         sendGameState(room, "game_updated");
       }
-      else if(room.players.length === 1) {
+      else if(stillIn.length === 1) {
         clearTurnTimer(room);
-        room.winnerId = room.players[0].id;
+        clearRouletteTimer(room);
+        room.winnerId = stillIn[0].id;
+        sendGameState(room, "game_updated");
+      } else {
+        //only eliminated players remain: stop timers
+        clearTurnTimer(room);
+        clearRouletteTimer(room);
         sendGameState(room, "game_updated");
       }
     }
   }
 }
 
-export function advanceTurn(room: Room, steps = 1) {
-  const n = room.players.length;
-  const i = room.players.findIndex((p) => p.id === room.currentTurnId);
-  room.currentTurnId = room.players[(((i + room.direction * steps) % n) + n) % n].id;
-}
-
-const TURN_MS = 30000; // PUT 120000 ONCE TESTS PASS --- FOR NOW KEEP FOR TEST PERFORMANCE REASONS
+// both delays can be shortened from the environment (the tests use small values)
+const TURN_MS = Number(process.env.TURN_MS) || 30000; // PUT 120000 ONCE TESTS PASS
+const ROULETTE_MS = Number(process.env.ROULETTE_MS) || 1000; // pause between two revealed roulette cards
 
 function clearTurnTimer(room: Room){
   if(room.turnTimer) clearTimeout(room.turnTimer);
@@ -145,17 +178,16 @@ function clearTurnTimer(room: Room){
   room.turnEndsAt = 0;
 }
 
+function clearRouletteTimer(room: Room){
+  if(room.rouletteTimer) clearTimeout(room.rouletteTimer);
+  room.rouletteTimer = null;
+}
+
 function startTurnTimer(room: Room){
   clearTurnTimer(room); // always cancel the old timer first
 
   room.turnEndsAt = Date.now() + TURN_MS;
-  room.turnTimer = setTimeout(() => {
-    const player = room.players.find((p) => p.id === room.currentTurnId);
-    const card = room.drawPile.pop();
-    if(player && card) player.hand.push(card);
-
-    endTurn(room);
-  }, TURN_MS);
+  room.turnTimer = setTimeout(() => handleTimeout(room), TURN_MS);
 }
 
 // !!!
@@ -163,8 +195,105 @@ function startTurnTimer(room: Room){
 
 export function endTurn(room: Room, steps = 1){
   advanceTurn(room, steps);
+  room.hasDrawn = false;      // the new player has not drawn yet
   startTurnTimer(room); // clears old timer
   sendGameState(room, "game_updated");
+}
+
+// Called after every play/draw/roulette: applies the Mercy rule, looks for a winner,
+// and if the game goes on passes the turn.
+function finishAction(room: Room, steps: number){
+  checkMercy(room);
+
+  // winner = last player standing
+  const stillIn = activePlayers(room);
+  if (stillIn.length === 1) room.winnerId = stillIn[0].id;
+
+  if (room.winnerId) {
+    clearTurnTimer(room);
+    clearRouletteTimer(room);
+    sendGameState(room, "game_updated");
+    return;
+  }
+  endTurn(room, steps);
+}
+
+// The current player runs out of time
+function handleTimeout(room: Room){
+  const player = room.players.find((p) => p.id === room.currentTurnId);
+  if(!player || room.winnerId) return;
+
+  // the victim of a roulette did not choose: the server chooses randomly for them
+  if (room.roulette?.phase === "choosing") {
+    const color = PLAYABLE_COLORS[Math.floor(Math.random() * PLAYABLE_COLORS.length)];
+    return beginRouletteReveal(room, color);
+  }
+
+  if (room.pendingDraw > 0) {
+    // they take the whole penalty
+    giveCards(room, player, room.pendingDraw);
+    room.pendingDraw = 0;
+    room.pendingType = null;
+  } else if (!room.hasDrawn) {
+    giveCards(room, player, 1);   // no action in time: draw 1 card
+  }
+  finishAction(room, 1);
+}
+
+// ---------- WILD COLOR ROULETTE ----------
+// 1) the next player is the victim and chooses a color        (phase "choosing")
+// 2) the server reveals cards one at a time until that color   (phase "revealing")
+//    appears; everybody sees them in the game state (roulette.revealed)
+// 3) the victim keeps all the cards, the cards get hidden again and they lose the turn
+
+function startRoulette(room: Room, player: { id: string }){
+  advanceTurn(room, 1);                       // the next player becomes the victim
+  room.roulette = {
+    playerId: player.id,
+    victimId: room.currentTurnId,
+    phase: "choosing",
+    color: null,
+    revealed: [],
+  };
+  startTurnTimer(room);                       // the victim has TURN_MS to choose
+  sendGameState(room, "game_updated");
+}
+
+function beginRouletteReveal(room: Room, color: Color){
+  const r = room.roulette;
+  if(!r) return;
+  clearTurnTimer(room);                       // no timeout during the reveal
+  r.phase = "revealing";
+  r.color = color;
+  room.currentColor = color;
+  sendGameState(room, "game_updated");
+  room.rouletteTimer = setTimeout(() => stepRoulette(room), ROULETTE_MS);
+}
+
+function stepRoulette(room: Room){
+  const r = room.roulette;
+  if(!r || room.winnerId) return;
+
+  const card = drawOne(room);
+  if(card) r.revealed.push(card);
+  sendGameState(room, "game_updated");        // everybody sees the new card
+
+  // stop when the color appears (wilds never match) or the cards are over
+  const done = !card || card.color === r.color;
+  room.rouletteTimer = setTimeout(
+    () => (done ? finishRoulette(room) : stepRoulette(room)),
+    ROULETTE_MS
+  );
+}
+
+function finishRoulette(room: Room){
+  const r = room.roulette;
+  if(!r) return;
+  const victim = room.players.find((p) => p.id === r.victimId);
+  if(victim) victim.hand.push(...r.revealed);  // now the cards are hidden in their hand
+  room.roulette = null;
+  clearRouletteTimer(room);
+  finishAction(room, 1);                       // the victim loses the turn
 }
 
 io.on("connection", (socket: Socket) => {
@@ -195,6 +324,12 @@ io.on("connection", (socket: Socket) => {
       currentColor: "wild",
       turnTimer: null,
       turnEndsAt: 0,
+      pendingDraw: 0,
+      pendingType: null,
+      hasDrawn: false,
+      setAside: [],
+      roulette: null,
+      rouletteTimer: null,
     };
     rooms.set(code, room);
     socket.join(code);
@@ -247,6 +382,11 @@ io.on("connection", (socket: Socket) => {
 
     room.direction = 1;
     room.currentColor = discardPile[0].color;
+    room.pendingDraw = 0;
+    room.pendingType = null;
+    room.hasDrawn = false;
+    room.setAside = [];
+    room.roulette = null;
 
     startTurnTimer(room);
 
@@ -254,11 +394,17 @@ io.on("connection", (socket: Socket) => {
     sendGameState(room, "game_started");
   });
 
-  socket.on("play_card", (data: {cardId: string}, ack?: Function) => {
+  // client -> server: { cardId, chosenColor?, targetId? }
+  //   chosenColor: required for wild_draw6, wild_draw10, wild_reverse_draw4
+  //   targetId:    required for a 7 (who to swap hands with)
+  socket.on("play_card", (data: { cardId: string } & PlayOptions, ack?: Function) => {
     const room = rooms.get(socket.data.roomCode);
 
     if(!room || !room.started){ // stops if there's no room or game hasn't begun
       return ack?.({ok: false, error: "No game running"});
+    }
+    if(room.winnerId){
+      return ack?.({ok: false, error: "Game is over"});
     }
 
     if(room.currentTurnId !== socket.id){ // compares "whose turn it is" with "who sent this message"
@@ -276,8 +422,97 @@ io.on("connection", (socket: Socket) => {
       return ack?.({ ok: false, error: "You don't have that card"});
     }
 
-    ack?.({ ok: true }); // TEMPORARY: we don't move the card yet
+    // is the card legal now? are color / target present when needed?
+    const check = validatePlay(card, room, socket.id, data);
+    if(!check.ok){
+      return ack?.({ ok: false, error: check.error });
+    }
 
+    // 1) hand -> discard pile
+    player.hand = player.hand.filter((c) => c.id !== card.id);
+    room.discardPile.push(card);
+
+    // 2) card effect
+    const effect = applyCardEffect(room, player, card, data);
+    ack?.({ ok: true });
+
+    // 3) going out = victory
+    if(player.hand.length === 0){
+      room.winnerId = player.id;
+    }
+
+    // 4) roulette needs an extra step, the others just pass the turn
+    if(effect.roulette && !room.winnerId){
+      checkMercy(room);
+      startRoulette(room, player);
+    } else {
+      finishAction(room, effect.steps);
+    }
+  });
+
+  // client -> server: (no data)
+  // - with a pending penalty: the player takes ALL the stacked cards and loses the turn
+  // - otherwise "draw until you can play": allowed only if no card is playable;
+  //   the server draws until a playable card shows up, the turn does NOT end.
+  // ack -> { ok, drawn?: Card[], error? }  (drawn = the cards just received, only for the player)
+  socket.on("draw_card", (_data: unknown, ack?: Function) => {
+    const room = rooms.get(socket.data.roomCode);
+    if(!room || !room.started) return ack?.({ ok: false, error: "No game running" });
+    if(room.winnerId) return ack?.({ ok: false, error: "Game is over" });
+    if(room.currentTurnId !== socket.id) return ack?.({ ok: false, error: "Not your turn" });
+    if(room.roulette) return ack?.({ ok: false, error: "Wait for the roulette to finish" });
+
+    const player = room.players.find((p) => p.id === socket.id);
+    if(!player) return ack?.({ ok: false, error: "Player not found" });
+
+    // a) penalty: take everything
+    if(room.pendingDraw > 0){
+      const drawn = giveCards(room, player, room.pendingDraw);
+      room.pendingDraw = 0;
+      room.pendingType = null;
+      ack?.({ ok: true, drawn });
+      return finishAction(room, 1);
+    }
+
+    // b) normal draw
+    if(room.hasDrawn) return ack?.({ ok: false, error: "You already drew this turn" });
+    if(playableCards(player.hand, room).length > 0){
+      return ack?.({ ok: false, error: "You have a playable card" });
+    }
+
+    const drawn: Card[] = [];
+    while(player.hand.length < MERCY_LIMIT){
+      const card = drawOne(room);
+      if(!card) break;                       // no cards left in the whole game
+      player.hand.push(card);
+      drawn.push(card);
+      if(canPlayCard(card, room)) break;     // found a playable card: stop
+    }
+    room.hasDrawn = true;
+    ack?.({ ok: true, drawn });
+
+    checkMercy(room);
+    const canContinue = !player.eliminated && playableCards(player.hand, room).length > 0;
+    if(canContinue){
+      sendGameState(room, "game_updated");   // same player, now holding a playable card
+    } else {
+      finishAction(room, 1);                 // knocked out, or nothing left to draw
+    }
+  });
+
+  // client -> server: { color }  only the victim of a Wild Color Roulette
+  socket.on("choose_roulette_color", (data: { color: Color }, ack?: Function) => {
+    const room = rooms.get(socket.data.roomCode);
+    if(!room || !room.started) return ack?.({ ok: false, error: "No game running" });
+    if(room.winnerId) return ack?.({ ok: false, error: "Game is over" });
+
+    const r = room.roulette;
+    if(!r || r.phase !== "choosing") return ack?.({ ok: false, error: "No color to choose" });
+    if(r.victimId !== socket.id) return ack?.({ ok: false, error: "Not your turn" });
+    if(!PLAYABLE_COLORS.includes(data?.color)) return ack?.({ ok: false, error: "Invalid color" });
+
+    ack?.({ ok: true });
+    beginRouletteReveal(room, data.color);
   });
 
   socket.on("leave_room", (data: unknown, ack?: Function) => {
@@ -298,4 +533,3 @@ export { httpServer, io, rooms };
 if (require.main === module) {
   httpServer.listen(3000, () => console.log("Server running on port 3000"));
 }
-

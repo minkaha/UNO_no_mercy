@@ -27,6 +27,7 @@ export type Player = {
   id: string;     // socket id
   name: string;
   hand: Card[];   // the cards in the player's hand (PRIVATE: never send to others)
+  eliminated?: boolean;   // true once the player is knocked out by the Mercy rule (25+ cards)
 };
 
 // ---------- BUILDING THE DECK ----------
