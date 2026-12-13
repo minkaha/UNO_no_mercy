@@ -308,7 +308,7 @@ class SocketManager {
                 null
             } else {
                 data.getString("winnerId")
-            }
+            },
 
             currentColor = data.optString("currentColor", "wild"),
             turnEndsAt = data.optLong("turnEndsAt", 0),
@@ -395,7 +395,5 @@ class SocketManager {
             onResult
         )
     }
-
-    fun listenForGameUpdates(function: Any) {}
 
 }

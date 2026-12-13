@@ -55,14 +55,14 @@ fun GameScreen (
         myPlayerId == game.currentTurnId &&
         game.winnerId == null
 
-    var secondsLeft by remember { mutableStateOf(OL)}
+    var secondsLeft by remember { mutableStateOf(0L)} // 0L is a Long integer
 
     LaunchedEffect(game.turnEndsAt){
         while(game.turnEndsAt > 0 && game.winnerId == null){
-            secondsLeft = maxOf(OL, (game.turnEndsAt - System.currentTimeMillis()) / 1000)
+            secondsLeft = maxOf(0L, (game.turnEndsAt - System.currentTimeMillis()) / 1000)
             delay(1000)
         }
-        if(game.turnEndsAt == OL) secondsLeft = 0
+        if(game.turnEndsAt == 0L) secondsLeft = 0
     }
 
     val currentTurnName = game.players.firstOrNull {
