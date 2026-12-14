@@ -38,8 +38,13 @@ export function canPlayCard(card: Card, room: RuleState): boolean {
     // A wild reverse draw 4 can never be stacked on +2/+4/+6/+10
     if (card.value === "wild_reverse_draw4") return false;
 
-    // Stacking: a draw card with the SAME or a HIGHER penalty than the one on top. Color does not matter.
-    return isDrawCard(card) && drawAmount(card) >= drawAmount(top);
+    if (!isDrawCard(card) || drawAmount(card) < drawAmount(top)) return false;
+
+    // Wild +6/+10 have no color: they only need an equal or higher value
+    if (card.color === "wild") return true;
+
+    // Colored +2/+4: same value -> any color; higher value -> only the same color as the top card
+    return drawAmount(card) === drawAmount(top) || card.color === top.color;
   }
 
   // No penalty: wilds go on anything, other cards must match color or value

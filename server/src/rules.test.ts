@@ -103,3 +103,11 @@ test("validatePlay: nothing can be played while a roulette is running", () => {
   });
   assert.equal(validatePlay(card("red", "1"), room, "p0", {}).ok, false);
 });
+
+test("stacking: a higher colored draw card needs the same color as the top card", () => {
+  const room = makeRoom([[], []], card("blue", "draw2"), { pendingDraw: 2, pendingType: "normal" });
+  assert.equal(canPlayCard(card("red", "draw4"), room), false);
+  assert.equal(canPlayCard(card("blue", "draw4"), room), true);
+  assert.equal(canPlayCard(card("red", "draw2"), room), true);
+  assert.equal(canPlayCard(card("wild", "wild_draw6"), room), true);
+});

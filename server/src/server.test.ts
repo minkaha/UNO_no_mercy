@@ -309,7 +309,7 @@ test("stacking over the network: +2, +4, then the victim draws everything and lo
   const { sockets, room, setTable } = await startGame(3);
   setTable(c("top", "red", "5"), [
     [c("a", "red", "draw2"), c("a2", "red", "1")],
-    [c("b", "blue", "draw4"), c("b2", "blue", "1")],
+    [c("b", "red", "draw4"), c("b2", "blue", "1")],
     [c("x", "green", "1")],
   ]);
 
@@ -494,4 +494,23 @@ test("nobody can choose a roulette color after the game is over", async () => {
   sockets[0].disconnect();                                              // p0 leaves -> p1 wins
   await over;
   assert.equal((await request(sockets[1], "choose_roulette_color", { color: "red" })).ok, false);
+});
+
+test("roulette: stops revealing as soon as the victim reaches the Mercy limit", async () => {
+  const { sockets, room, setTable } = await startGame(3);
+  setTable(c("top", "red", "5"), [
+    [c("rl", "wild", "wild_color_roulette"), c("a", "red", "1")],
+    Array.from({ length: 23 }, (_, i) => c(`v${i}`, "green", "1")),
+    [c("z", "green", "2")],
+  ]);
+  room.drawPile = [c("b3", "blue", "3"), c("y3", "yellow", "3"), c("y2", "yellow", "2"), c("y1", "yellow", "1")];
+
+  await request(sockets[0], "play_card", { cardId: "rl" });
+  const finished = waitForState(sockets[2], (st) => st.roulette === null);
+  await request(sockets[1], "choose_roulette_color", { color: "blue" });
+  const after = await finished;
+
+  assert.equal(after.players.find((p: any) => p.id === sockets[1].id).eliminated, true);
+  assert.equal(room.drawPile.length, 2);          // only 2 cards drawn: 23 + 2 = 25
+  assert.equal(after.currentTurnId, sockets[2].id);
 });

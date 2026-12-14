@@ -278,8 +278,12 @@ function stepRoulette(room: Room){
   if(card) r.revealed.push(card);
   sendGameState(room, "game_updated");        // everybody sees the new card
 
-  // stop when the color appears (wilds never match) or the cards are over
-  const done = !card || card.color === r.color;
+  // Mercy: once the victim's hand plus the revealed cards reaches the limit, they are out anyway
+  const victim = room.players.find((p) => p.id === r.victimId);
+  const reachedMercy = !!victim && victim.hand.length + r.revealed.length >= MERCY_LIMIT;
+
+  // stop when the color appears (wilds never match), the cards are over or the limit is reached
+  const done = !card || card.color === r.color || reachedMercy;
   room.rouletteTimer = setTimeout(
     () => (done ? finishRoulette(room) : stepRoulette(room)),
     ROULETTE_MS
@@ -445,6 +449,13 @@ io.on("connection", (socket: Socket) => {
     if(effect.roulette && !room.winnerId){
       checkMercy(room);
       startRoulette(room, player);
+    } else if(card.value === "wild_reverse_draw4" && activePlayers(room).length === 2 && !room.winnerId){
+      // 2 players: the penalty comes back to whoever played it. They draw right away
+      // (no chance to stack) and the turn goes to the opponent.
+      giveCards(room, player, room.pendingDraw);
+      room.pendingDraw = 0;
+      room.pendingType = null;
+      finishAction(room, 1);
     } else {
       finishAction(room, effect.steps);
     }

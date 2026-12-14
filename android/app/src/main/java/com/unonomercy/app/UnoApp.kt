@@ -1,6 +1,9 @@
 package com.unonomercy.app
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.delay
@@ -50,6 +53,9 @@ fun UnoApp(
     // variable tells the application wether a player us waiting for the server to respond to a gameplay action
     var acting by remember {mutableStateOf(false)}
 
+    // true while the "leave the room?" confirmation is on screen
+    var confirmingLeave by remember { mutableStateOf(false) }
+
     // Use the latest room received from the server,
     // but only if its code corresponds to the room that I successfully created or joined.
     val room = latestRoom?.takeIf { it.code == acceptedCode }
@@ -58,10 +64,11 @@ fun UnoApp(
 
     // return to home screen
     fun goHome() {
-      attempt++
-      acceptedCode = null
-      creating = false
-      error = null
+        attempt++
+        acceptedCode = null
+        confirmingLeave = false
+        creating = false
+        error = null
         createRoomError = null
         joinRoomError = null
         starting = false
@@ -156,11 +163,33 @@ fun UnoApp(
     BackHandler(enabled = room != null || creating || leaving || starting){
         if(!starting && !leaving && !acting) {
             if (room != null) {
-                requestLeave()
+                confirmingLeave = true
             } else if (creating) {
                 resetConnection("request cancelled. Please reconnect.")
             }
         }
+    }
+
+    if (confirmingLeave && room != null) {
+        AlertDialog(
+            onDismissRequest = { confirmingLeave = false },
+            title = { Text("Leave the room?") },
+            text = { Text("Do you want to leave the room?") },
+            confirmButton = {
+                TextButton(
+                    enabled = !leaving && !starting && !acting,
+                    onClick = {
+                        confirmingLeave = false
+                        requestLeave()
+                    }
+                ) { Text("Leave") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingLeave = false }) {
+                    Text("Stay in the room")
+                }
+            }
+        )
     }
 
     if(room == null) {
@@ -231,7 +260,7 @@ fun UnoApp(
             acting = acting,
             error = error,
             actionsConnected = true,
-            onBack = {requestLeave()},
+            onBack = {confirmingLeave = true},
             onPlayCard = {cardId, chosenColor, targetId ->
                 requestGameAction { onResult ->
                     playCard(
@@ -266,7 +295,7 @@ fun UnoApp(
             starting = starting,
             error = error,
 
-            onBack = {requestLeave()},
+            onBack = {confirmingLeave = true},
             onStartGame = {requestStart()}
         )
     }
