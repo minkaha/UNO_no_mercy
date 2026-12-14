@@ -21,7 +21,8 @@ fun UnoApp(
     leaveRoom: ((String?)-> Unit) -> Unit,
     startGame: ((String?) -> Unit) -> Unit,
 
-    playCard:(String, (String?) -> Unit) -> Unit,
+    playCard:(String, (String?) -> Unit, String?, String?) -> Unit,
+    chooseRouletteColor: (String, (String?) -> Unit) -> Unit,
     drawCard: ((String?) -> Unit) -> Unit,
 
     resetConnection: (String) -> Unit
@@ -229,10 +230,21 @@ fun UnoApp(
             leaving = leaving,
             acting = acting,
             error = error,
+            actionsConnected = true,
             onBack = {requestLeave()},
-            onPlayCard = {cardId ->
+            onPlayCard = {cardId, chosenColor, targetId ->
                 requestGameAction { onResult ->
-                    playCard(cardId, onResult)
+                    playCard(
+                        cardId,
+                        onResult,
+                        chosenColor,
+                        targetId
+                    )
+                }
+            },
+            onChooseRouletteColor = { color ->
+                requestGameAction { onResult ->
+                    chooseRouletteColor(color, onResult)
                 }
             },
             onDrawCard = {

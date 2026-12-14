@@ -12,7 +12,17 @@ data class GameCard(
 data class GamePlayer(
     val id: String,
     val name: String,
-    val cardCount: Int
+    val cardCount: Int,
+    val eliminated: Boolean = false
+)
+
+// info about a wild color roulette
+data class RouletteState(
+    val playerId: String,
+    val victimId: String,
+    val phase: String,
+    val color: String? = null,
+    val revealed: List<GameCard> = emptyList()
 )
 
 // all info necessary to display the game on one player's screen
@@ -27,5 +37,11 @@ data class GameStartState(
 
     val currentColor: String = "wild",
     val direction: Int = 1,
-    val turnEndsAt: Long = 0
+    val turnEndsAt: Long = 0,
+
+    val playableCardIds: List<String> = emptyList(),
+    val pendingDraw: Int = 0,
+    val pendingType: String? = null,
+    val hasDrawn: Boolean = false,
+    val roulette: RouletteState? = null
 )

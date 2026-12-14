@@ -292,10 +292,50 @@ class SocketManager {
                 GamePlayer(
                     id = player.getString("id"),
                     name = player.getString("name"),
-                    cardCount = player.getInt("cardCount")
+                    cardCount = player.getInt("cardCount"),
+                    eliminated = player.optBoolean("eliminated", false)
                 )
             )
         }
+
+        // Read ids of cards that can be legally played
+        val playableArray = data.optJSONArray("playableCardIds")
+        val playableCardIds = mutableListOf<String>()
+
+        if(playableArray != null) {
+            for(index in 0 until playableArray.length()) {
+                playableCardIds.add(playableArray.getString(index))
+            }
+        }
+
+        // read wild color roulette info if one is active
+        val rouletteData = data.optJSONObject("roulette")
+        val roulette = rouletteData?.let{ rouletteJson ->
+            val revealedArray = rouletteJson.optJSONArray("revealed")
+            val revealedCards = mutableListOf<GameCard>()
+
+            if(revealedArray != null) {
+                for(index in 0 until revealedArray.length()) {
+                    revealedCards.add(
+                        readCard(revealedArray.getJSONObject(index))
+                    )
+                }
+            }
+
+            RouletteState(
+                playerId = rouletteJson.getString("playerId"),
+                victimId = rouletteJson.getString("victimId"),
+                phase = rouletteJson.getString("phase"),
+                color = if(rouletteJson.isNull("color")) {
+                    null
+                } else {
+                    rouletteJson.getString("color")
+                },
+                revealed = revealedCards
+            )
+        }
+
+        // read the complete game state
 
         return GameStartState(
             code = data.getString("code"),
@@ -312,7 +352,19 @@ class SocketManager {
 
             currentColor = data.optString("currentColor", "wild"),
             turnEndsAt = data.optLong("turnEndsAt", 0),
-            direction = data.optInt("direction", 1)
+            direction = data.optInt("direction", 1),
+
+            playableCardIds = playableCardIds,
+            pendingDraw = data.optInt("pendingDraw", 0),
+
+            pendingType = if(data.isNull("pendingType")) {
+                null
+            } else {
+                data.optString("pendingType")
+            },
+
+            hasDrawn = data.optBoolean("hasDrawn", false),
+            roulette = roulette
         )
     }
 
@@ -372,14 +424,41 @@ class SocketManager {
     // request to play a specific card
     fun playCard(
         cardId: String,
-        onResult: (String?) -> Unit
+        onResult: (String?) -> Unit,
+        chosenColor: String? = null,
+        targetId: String? = null
     ) {
         val data = JSONObject()
 
+        //every card needs its id
         data.put("cardId", cardId)
+
+        // add the chosen color when required
+        if(chosenColor != null) {
+            data.put("chosenColor", chosenColor)
+        }
+
+        // add the target player when swapping hands
+        if(targetId != null) {
+            data.put("targetId", targetId)
+        }
 
         requestGameAction(
             "play_card",
+            data,
+            onResult
+        )
+    }
+
+    fun chooseRouletteColor(
+        color: String,
+        onResult: (String?) -> Unit
+    ) {
+        val data = JSONObject()
+        data.put("color", color)
+
+        requestGameAction(
+            "choose_roulette_color",
             data,
             onResult
         )

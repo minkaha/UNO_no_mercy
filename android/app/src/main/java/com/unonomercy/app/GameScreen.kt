@@ -38,7 +38,8 @@ fun GameScreen (
     error: String? = null,
     actionsConnected: Boolean = false,
     onBack: () -> Unit,
-    onPlayCard: (String) -> Unit = {},
+    onPlayCard: (String, String?, String?) -> Unit = { _, _, _ -> },
+    onChooseRouletteColor: (String) -> Unit = {},
     onDrawCard: () -> Unit = {}
 ) {
     // local interface state: is the hand expanded?
@@ -49,6 +50,15 @@ fun GameScreen (
     //Local interface state: which card was selected?
     var selectedCardId by remember(game.code) {
         mutableStateOf<String?>(null)
+    }
+
+    var showColorDialog by remember(game.code) {
+        mutableStateOf(false)
+    }
+
+    // Controls the opponent-selection dialog for a 7
+    var showTargetDialog by remember(game.code) {
+        mutableStateOf(false)
     }
 
     val isMyTurn =
@@ -69,11 +79,29 @@ fun GameScreen (
         it.id == game.currentTurnId
     }?.name ?: "Unknown player"
 
+    val isMyPlayerEliminated = game.players.firstOrNull {
+        it.id == myPlayerId
+    }?.eliminated == true
+
     val canAct =
         actionsConnected &&
         isMyTurn &&
+        !isMyPlayerEliminated &&
         !leaving &&
-        !acting
+        !acting &&
+        game.roulette == null &&
+        game.winnerId == null
+
+    val selectedCardIsPlayable =
+        selectedCardId != null &&
+                selectedCardId in game.playableCardIds
+
+    val canDraw =
+        canAct &&
+        (
+            game.pendingDraw > 0 ||
+            (!game.hasDrawn && game.playableCardIds.isEmpty())
+        )
 
     // arrange the player relative to their own position
     val myIndex = game.players.indexOfFirst { it.id == myPlayerId }
@@ -189,6 +217,16 @@ fun GameScreen (
             )
         }
 
+        if (isMyPlayerEliminated) {
+            Text(
+                text = "You have been eliminated!",
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.error,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+        }
+
         // 3. opponents at the top
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -238,7 +276,7 @@ fun GameScreen (
                         label="UNO",
                         background = Color(0xFF202020),
                         width = 64.dp,
-                        enabled = canAct,
+                        enabled = canDraw,
                         onClick = onDrawCard
                     )
 
@@ -282,9 +320,54 @@ fun GameScreen (
 
         Button(
             onClick = onDrawCard,
-            enabled = canAct
+            enabled = canDraw
         ) {
-            Text("Draw card")
+            Text(
+                when {
+                    game.pendingDraw > 0 -> "Take penalty (${game.pendingDraw})"
+                    game.hasDrawn -> "Already drawn"
+                    else -> "Draw until playable"
+                }
+            )
+        }
+
+        if (isMyTurn && game.roulette == null) {
+
+            when {
+                game.pendingDraw > 0 -> {
+                    Text(
+                        text = when {
+                            game.pendingType == "wrd4" ->
+                                "Wild Reverse Draw 4 penalty: " +
+                                        "only another Wild Reverse Draw 4 can be stacked. " +
+                                        "Otherwise, take ${game.pendingDraw} cards."
+
+                            game.playableCardIds.isNotEmpty() ->
+                                "Draw penalty: stack a valid draw card " +
+                                        "or take ${game.pendingDraw} cards."
+
+                            else ->
+                                "You must take ${game.pendingDraw} cards."
+                        },
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                game.hasDrawn -> {
+                    Text(
+                        "You have drawn. Play a playable card to finish your turn.",
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                canAct && game.playableCardIds.isEmpty() -> {
+                    Text(
+                        "No playable cards. Draw until you find one.",
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
         }
 
         HorizontalDivider()
@@ -331,7 +414,7 @@ fun GameScreen (
                             card = card,
                             width = handCardWidth,
                             selected = selectedCardId == card.id,
-                            enabled = isMyTurn && !acting && !leaving,
+                            enabled = canAct,
                             onClick = {selectedCardId = card.id}
                         )
                     }
@@ -351,7 +434,7 @@ fun GameScreen (
                         card = card,
                         width = handCardWidth,
                         selected = selectedCardId == card.id,
-                        enabled = isMyTurn && !acting && !leaving,
+                        enabled = canAct,
                         onClick = { selectedCardId = card.id }
                     )
                 }
@@ -362,10 +445,34 @@ fun GameScreen (
         Button(
             onClick = {
                 selectedCardId?.let{ cardId ->
-                    onPlayCard(cardId)
+
+                    val selectedCard = game.yourHand.firstOrNull{
+                        it.id == cardId
+                    }
+
+                    if(selectedCard != null) {
+                        when(selectedCard.value) {
+
+                            // These cards require a colour choice
+                            "wild_draw6",
+                            "wild_draw10",
+                            "wild_reverse_draw4" -> {
+                                showColorDialog = true
+                            }
+
+                            // A 7 requires choosing another player
+                            "7" -> {
+                                showTargetDialog = true
+                            }
+
+                            else -> {
+                                onPlayCard(cardId, null, null)
+                            }
+                        }
+                    }
                 }
             },
-            enabled = canAct && selectedCardId != null,
+            enabled = canAct && selectedCardIsPlayable,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
@@ -381,6 +488,253 @@ fun GameScreen (
             )
         }
     }
+
+    // color section dialogue
+    if(showColorDialog) {
+
+        val colorOptions = listOf(
+            Triple("Red", "red", Color(0xFFD62828)),
+            Triple("Yellow", "yellow", Color(0xFFEAB308)),
+            Triple("Green", "green", Color(0xFF15803D)),
+            Triple("Blue", "blue", Color(0xFF2563EB))
+        )
+
+        AlertDialog(
+            onDismissRequest = {
+                showColorDialog = false
+            },
+
+            title = {
+                Text("Choose a color")
+            },
+
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Select the color you want.")
+                    colorOptions.forEach{(label, value, color) ->
+                        Button(
+                            onClick = {
+                                selectedCardId?.let { cardId ->
+                                    onPlayCard(cardId, value, null)
+                                }
+                                showColorDialog = false
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = color,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text(label)
+                        }
+                    }
+                }
+            },
+
+            confirmButton = {},
+
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showColorDialog = false
+                    }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+
+    // Opponent selection dialog for the 7 card
+    if (showTargetDialog) {
+
+        // You cannot choose yourself or an eliminated player
+        val eligibleTargets = game.players.filter { player ->
+            player.id != myPlayerId && !player.eliminated
+        }
+
+        AlertDialog(
+            onDismissRequest = {
+                showTargetDialog = false
+            },
+
+            title = {
+                Text("Choose a player")
+            },
+
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Choose the opponent with whom you want to swap hands."
+                    )
+
+                    if (eligibleTargets.isEmpty()) {
+                        Text("No eligible opponents available.")
+                    }
+
+                    eligibleTargets.forEach { target ->
+
+                        Button(
+                            onClick = {
+                                selectedCardId?.let { cardId ->
+
+                                    // Send the card ID and selected opponent ID
+                                    onPlayCard(
+                                        cardId,
+                                        null,
+                                        target.id
+                                    )
+                                }
+
+                                showTargetDialog = false
+                            },
+
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                "${target.name} (${target.cardCount} cards)"
+                            )
+                        }
+                    }
+                }
+            },
+
+            confirmButton = {},
+
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showTargetDialog = false
+                    }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+
+    game.roulette?.let { roulette ->
+
+        val victimName = game.players
+            .firstOrNull { it.id == roulette.victimId }
+            ?.name ?: "The next player"
+
+        when (roulette.phase) {
+
+            "choosing" -> {
+
+                if (roulette.victimId == myPlayerId) {
+
+                    AlertDialog(
+                        onDismissRequest = {},
+                        title = {
+                            Text("Color Roulette")
+                        },
+                        text = {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("Choose a color for the Roulette.")
+
+                                Button(
+                                    onClick = {
+                                        onChooseRouletteColor("red")
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Red")
+                                }
+
+                                Button(
+                                    onClick = {
+                                        onChooseRouletteColor("yellow")
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Yellow")
+                                }
+
+                                Button(
+                                    onClick = {
+                                        onChooseRouletteColor("green")
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Green")
+                                }
+
+                                Button(
+                                    onClick = {
+                                        onChooseRouletteColor("blue")
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Blue")
+                                }
+                            }
+                        },
+                        confirmButton = {}
+                    )
+
+                } else {
+
+                    AlertDialog(
+                        onDismissRequest = {},
+                        title = {
+                            Text("Color Roulette")
+                        },
+                        text = {
+                            Text("$victimName is choosing a color...")
+                        },
+                        confirmButton = {}
+                    )
+                }
+            }
+
+            "revealing" -> {
+
+                AlertDialog(
+                    onDismissRequest = {},
+                    title = {
+                        Text("Roulette Results")
+                    },
+                    text = {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "Chosen color: ${
+                                    roulette.color?.uppercase() ?: "Unknown"
+                                }"
+                            )
+
+                            Text("Revealed cards:")
+
+                            if (roulette.revealed.isEmpty()) {
+                                Text("Waiting for cards...")
+                            }
+
+                            roulette.revealed.forEach { card ->
+                                Text(
+                                    "${card.color.uppercase()} - ${card.value}"
+                                )
+                            }
+                        }
+                    },
+                    confirmButton = {}
+                )
+            }
+        }
+    }
+
+
 }
 
 @Composable
@@ -390,12 +744,30 @@ private fun OpponentSeat(
     player: GamePlayer,
     isCurrentTurn: Boolean
 ) {
-    Surface(
-        color = if(isCurrentTurn) {
+    val backgroundColor = when {
+        player.eliminated ->
+            MaterialTheme.colorScheme.errorContainer
+
+        isCurrentTurn ->
             Color(0xFFFFCC00)
-        } else {
+
+        else ->
             MaterialTheme.colorScheme.surfaceVariant
-        },
+    }
+
+    val contentColor = when {
+        player.eliminated ->
+            MaterialTheme.colorScheme.onErrorContainer
+
+        isCurrentTurn ->
+            Color.Black
+
+        else ->
+            MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        color = backgroundColor,
         shape = RoundedCornerShape(12.dp)
     ) {
         Column(
@@ -407,8 +779,7 @@ private fun OpponentSeat(
                 text = player.name.take(1).uppercase(),
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
-                color = if(isCurrentTurn) Color.Black
-                else MaterialTheme.colorScheme.onSurfaceVariant
+                color = contentColor
             )
 
             Text(
@@ -416,19 +787,27 @@ private fun OpponentSeat(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 fontWeight = FontWeight.Bold,
-                color = if (isCurrentTurn) Color.Black
-                else MaterialTheme.colorScheme.onSurfaceVariant
+                color = contentColor
             )
 
             Text(
-                text = "${player.cardCount} cards",
+                text = if (player.eliminated) {
+                    "ELIMINATED"
+                } else {
+                    "${player.cardCount} cards"
+                },
                 fontSize = 12.sp,
-                color = if (isCurrentTurn) Color.Black
-                else MaterialTheme.colorScheme.onSurfaceVariant
+                fontWeight = if (player.eliminated) {
+                    FontWeight.Bold
+                } else {
+                    FontWeight.Normal
+                },
+                color = contentColor
             )
         }
     }
 }
+
 
 //create card components
 @Composable

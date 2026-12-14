@@ -168,8 +168,20 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
 
-                            playCard = { cardId, onResult ->
-                                socketManager.playCard(cardId, onResult)
+                            playCard = { cardId, onResult, chosenColor, targetId ->
+                                socketManager.playCard(
+                                    cardId = cardId,
+                                    onResult = onResult,
+                                    chosenColor = chosenColor,
+                                    targetId = targetId
+                                )
+                            },
+
+                            chooseRouletteColor = { color, onResult ->
+                                socketManager.chooseRouletteColor(
+                                    color = color,
+                                    onResult = onResult
+                                )
                             },
 
                             drawCard = { onResult ->
