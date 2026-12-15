@@ -449,13 +449,6 @@ io.on("connection", (socket: Socket) => {
     if(effect.roulette && !room.winnerId){
       checkMercy(room);
       startRoulette(room, player);
-    } else if(card.value === "wild_reverse_draw4" && activePlayers(room).length === 2 && !room.winnerId){
-      // 2 players: the penalty comes back to whoever played it. They draw right away
-      // (no chance to stack) and the turn goes to the opponent.
-      giveCards(room, player, room.pendingDraw);
-      room.pendingDraw = 0;
-      room.pendingType = null;
-      finishAction(room, 1);
     } else {
       finishAction(room, effect.steps);
     }

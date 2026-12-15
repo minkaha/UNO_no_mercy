@@ -1,6 +1,6 @@
 import { Card } from "./deck";
 import { Player } from "./deck";
-import { Room, activePlayers } from "./room";
+import { Room, activePlayers, giveCards } from "./room";
 import { PlayOptions, drawAmount } from "./rules";
 
 export type EffectResult = {
@@ -23,6 +23,9 @@ export function applyCardEffect(
   // 1) the new active color (wild_color_roulette keeps the old one until the victim chooses)
   if (card.color !== "wild") room.currentColor = card.color;
   else if (opts.chosenColor) room.currentColor = opts.chosenColor;
+
+  // Going out wins right away: a 7 or a 0 played as the last card must not move any hand
+  if (player.hand.length === 0 && (card.value === "7" || card.value === "0")) return { steps: 1 };
 
   switch (card.value) {
     case "skip":
@@ -47,9 +50,17 @@ export function applyCardEffect(
       room.direction = room.direction === 1 ? -1 : 1;
       room.pendingDraw += 4;
       room.pendingType = "wrd4";
+      // 2 players: the penalty would come back to whoever played the card, so they draw it
+      // right now (no chance to stack another one) and the turn goes to the opponent.
+      // If it was their last card they have already won: nothing to draw.
+      if (twoPlayers && player.hand.length > 0) {
+        giveCards(room, player, room.pendingDraw);
+        room.pendingDraw = 0;
+        room.pendingType = null;
+        return { steps: 1 };
+      }
       // 3+ players: the next player in the NEW direction gets the penalty.
-      // 2 players: the penalty goes back to whoever played the card (steps 2 = same player).
-      return { steps: twoPlayers ? 2 : 1 };
+      return { steps: 1 };
 
     case "discard_all": {
       // discard every card of the same color from the hand; they go UNDER the played card

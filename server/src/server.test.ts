@@ -327,15 +327,17 @@ test("stacking over the network: +2, +4, then the victim draws everything and lo
   assert.equal(room.currentTurnId, sockets[0].id);   // p2 lost the turn -> back to p0
 });
 
-test("wild_reverse_draw4 with 2 players: the player who played it draws", async () => {
+test("wild_reverse_draw4 with 2 players: draws 4 at once, even with a second one in hand, and the turn passes", async () => {
   const { sockets, room, setTable } = await startGame(2);
-  setTable(c("top", "red", "5"), [[c("w", "wild", "wild_reverse_draw4"), c("a", "red", "1")], [c("x", "red", "2")]]);
+  setTable(c("top", "red", "5"), [
+    [c("w", "wild", "wild_reverse_draw4"), c("w2", "wild", "wild_reverse_draw4"), c("a", "red", "1")],
+    [c("x", "red", "2")],
+  ]);
 
   await request(sockets[0], "play_card", { cardId: "w", chosenColor: "blue" });
-  assert.equal(room.currentTurnId, sockets[0].id);          // back to the same player
-  const reply = await request(sockets[0], "draw_card");
-  assert.equal(reply.drawn.length, 4);
-  assert.equal(room.currentTurnId, sockets[1].id);          // then the other player
+  assert.equal(room.players[0].hand.length, 2 + 4);
+  assert.equal(room.pendingDraw, 0);
+  assert.equal(room.currentTurnId, sockets[1].id);          // the opponent plays, not the same player
   assert.equal(room.currentColor, "blue");
 });
 
@@ -514,3 +516,19 @@ test("roulette: stops revealing as soon as the victim reaches the Mercy limit", 
   assert.equal(room.drawPile.length, 2);          // only 2 cards drawn: 23 + 2 = 25
   assert.equal(after.currentTurnId, sockets[2].id);
 });
+
+
+for (const value of ["0", "7", "discard_all", "wild_reverse_draw4"] as const) {
+  test(`winning: a ${value} played as the last card wins`, async () => {
+    const { sockets, room, setTable } = await startGame(2);
+    const wild = value === "wild_reverse_draw4";
+    setTable(c("top", "red", "5"), [
+      [c("last", wild ? "wild" : "red", value)],
+      [c("x", "green", "1"), c("y", "green", "2")],
+    ]);
+
+    await request(sockets[0], "play_card", { cardId: "last", targetId: sockets[1].id, chosenColor: "blue" });
+    assert.equal(room.winnerId, sockets[0].id);
+    assert.deepEqual(room.players.map((p: any) => p.hand.length), [0, 2]);
+  });
+}

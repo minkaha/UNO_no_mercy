@@ -74,11 +74,15 @@ test("wild_reverse_draw4 (3 players): reverses, penalty goes to the next in the 
   assert.equal(room.currentColor, "blue");
 });
 
-test("wild_reverse_draw4 (2 players): the penalty goes back to who played it", () => {
-  const room = makeRoom([[], []]);
+test("wild_reverse_draw4 (2 players): the player draws 4 at once and the turn goes to the opponent", () => {
+  const room = makeRoom([[card("red", "1")], [card("red", "2")]]);
+  room.drawPile = Array.from({ length: 10 }, () => card("green", "3"));
   advanceTurn(room, play(room, card("wild", "wild_reverse_draw4"), { chosenColor: "blue" }).steps);
-  assert.equal(room.currentTurnId, "p0");
-  assert.equal(room.pendingDraw, 4);
+  assert.equal(room.players[0].hand.length, 5);
+  assert.equal(room.pendingDraw, 0);
+  assert.equal(room.pendingType, null);
+  assert.equal(room.currentTurnId, "p1");
+  assert.equal(room.currentColor, "blue");
 });
 
 test("stacked wild_reverse_draw4: the LAST player's color wins", () => {
