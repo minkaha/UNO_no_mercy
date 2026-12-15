@@ -535,5 +535,7 @@ export { httpServer, io, rooms };
 
 // start listening only when run directly, not when imported by tests
 if (require.main === module) {
-  httpServer.listen(3000, () => console.log("Server running on port 3000"));
+  const PORT = Number(process.env.PORT) || 3000;
+  const HOST = process.env.HOST || "0.0.0.0"; // accepts connections from any device on the netwrok 
+  httpServer.listen(PORT, HOST, () => console.log(`Server running on ${HOST}:${PORT}`));
 }
