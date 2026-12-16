@@ -1,11 +1,12 @@
 import { createServer } from "http";
 import { Server, Socket } from "socket.io";
-import { Card, Color, dealGame } from "./deck";
+import { Card, Color, dealGame, Player } from "./deck";
 import {
   Room, activePlayers, advanceTurn, checkMercy, drawOne, giveCards, MERCY_LIMIT,
 } from "./room";
 import { PLAYABLE_COLORS, PlayOptions, canPlayCard, playableCards, validatePlay } from "./rules";
 import { applyCardEffect } from "./effects";
+import { randomUUID } from "crypto";
 
 // the tests import advanceTurn from here
 export { advanceTurn };
@@ -53,6 +54,7 @@ function sendGameState(
     name: p.name,
     cardCount: p.hand.length,
     eliminated: !!p.eliminated,
+    connected: !p.disconnected,
   }));
 
   // roulette info is PUBLIC: while the victim draws, everybody sees the revealed cards
@@ -99,18 +101,27 @@ function removePlayerFromRoom(socket: Socket) {
 
   if(!roomCode) return;
 
-  const room = rooms.get(roomCode);
-
   //remove the socket from the socket.ID room
   socket.leave(roomCode);
 
+  removePlayerById(roomCode, socket.id);
+}
+
+// Removes a player from a room and fixes the game state.
+// It only needs the room code and the player's id, so it also works
+// when the player's socket is already gone.
+function removePlayerById(roomCode: string, playerId: string) {
+  const room = rooms.get(roomCode);
   if(!room) return;
 
-  const hadTurn = room.started && room.currentTurnId === socket.id
-  const leaver = room.players.find((p) => p.id === socket.id);
+  const hadTurn = room.started && room.currentTurnId === playerId
+  const leaver = room.players.find((p) => p.id === playerId);
+
+  // the player is being removed: their "grace period" timer must not fire later
+  if(leaver?.dcTimer) clearTimeout(leaver.dcTimer);
 
   // a roulette cannot continue without its victim: put the revealed cards aside
-  if (room.roulette && room.roulette.victimId === socket.id) {
+  if (room.roulette && room.roulette.victimId === playerId) {
     room.setAside.push(...room.roulette.revealed);
     room.roulette = null;
     clearRouletteTimer(room);
@@ -127,20 +138,20 @@ function removePlayerFromRoom(socket: Socket) {
   // the cards of who leaves come back into the game when the draw pile is empty
   if (leaver && room.started) room.setAside.push(...leaver.hand);
 
-  //remove player from the list --> filter out the player 
+  //remove player from the list --> filter out the player
   // whose ID is different from the ID of the player who is leaving.
   room.players = room.players.filter(
-    (p) => p.id !== socket.id
+    (p) => p.id !== playerId
   );
 
-//delete the room if empty
+  //delete the room if empty
   if(room.players.length === 0) {
     rooms.delete(roomCode);
     clearTurnTimer(room);
     clearRouletteTimer(room);
   } else {
     //if the host left, assign a new host
-    if(room.hostId === socket.id) {
+    if(room.hostId === playerId) {
       room.hostId = room.players[0].id;
     }
 
@@ -171,6 +182,7 @@ function removePlayerFromRoom(socket: Socket) {
 // both delays can be shortened from the environment (the tests use small values)
 const TURN_MS = Number(process.env.TURN_MS) || 30000; // PUT 120000 ONCE TESTS PASS
 const ROULETTE_MS = Number(process.env.ROULETTE_MS) || 1000; // pause between two revealed roulette cards
+const RECONNECT_MS = Number(process.env.RECONNECT_MS) || 60000; // hog long a player who lost connection can come back
 
 function clearTurnTimer(room: Room){
   if(room.turnTimer) clearTimeout(room.turnTimer);
@@ -300,10 +312,36 @@ function finishRoulette(room: Room){
   finishAction(room, 1);                       // the victim loses the turn
 }
 
+
+// The connection was lost during a game: keep the seat and the cards for RECONNECT_MS.
+// If the player does not come back in time, they are removed like a normal leave.
+function markDisconnected(room: Room, player: Player) {
+  player.disconnected = true;
+  if(player.dcTimer) clearTimeout(player.dcTimer);
+  const oldId = player.id;
+  player.dcTimer = setTimeout(() => removePlayerById(room.code, oldId), RECONNECT_MS);
+  sendGameState(room, "game_updated"); // the others see connected: false
+  broadcastRoom(room);
+}
+
+// Player keeps their seat but gets the id of the new socket
+// Eery place that stores the old id must be updated.
+function swapPlayerId(room: Room, player: Player, newId: string){
+  const oldId = player.id;
+  player.id = newId;
+  if(room.hostId === oldId) room.hostId = newId;
+  if(room.currentTurnId === oldId) room.currentTurnId = newId;
+  if(room.winnerId === oldId) room.winnerId = newId;
+  if(room.roulette){
+    if(room.roulette.playerId === oldId) room.roulette.playerId = newId;
+    if(room.roulette.victimId === oldId) room.roulette.victimId = newId;
+  }
+}
+
 io.on("connection", (socket: Socket) => {
   console.log("connected:", socket.id);
 
-  // client -> server: { name: "Amina" }   ack -> { ok, code?, error? }
+  // client -> server: { name: "Lola" }   ack -> { ok, code?, error? }
   socket.on("create_room", (data: { name: string }, ack?: Function) => {
     
     //prevent a player from creating a room if they are already in one
@@ -315,11 +353,11 @@ io.on("connection", (socket: Socket) => {
     }
     
     const code = makeCode();
+    const token = randomUUID();
     const room: Room = {
       code,
       hostId: socket.id,
-      players: [{ id: socket.id, name: data?.name || "Player", hand: [] }],
-      started: false,
+      players: [{ id: socket.id, name: data?.name || "Player", hand: [], token }],      started: false,
       drawPile: [],
       discardPile: [],
       currentTurnId: "",
@@ -338,7 +376,7 @@ io.on("connection", (socket: Socket) => {
     rooms.set(code, room);
     socket.join(code);
     socket.data.roomCode = code;
-    ack?.({ ok: true, code });
+    ack?.({ ok: true, code, token });
     broadcastRoom(room);
   });
 
@@ -358,10 +396,10 @@ io.on("connection", (socket: Socket) => {
     if (room.started) return ack?.({ ok: false, error: "Game already started" });
     if (room.players.length >= MAX_PLAYERS) return ack?.({ ok: false, error: "Room is full" });
 
-    room.players.push({ id: socket.id, name: data.name || "Player", hand: [] });
-    socket.join(room.code);
+    const token = randomUUID();
+    room.players.push({ id: socket.id, name: data.name || "Player", hand: [], token });    socket.join(room.code);
     socket.data.roomCode = room.code;
-    ack?.({ ok: true, code: room.code });
+    ack?.({ ok: true, code: room.code, token });
     broadcastRoom(room);
   });
 
@@ -519,6 +557,42 @@ io.on("connection", (socket: Socket) => {
     beginRouletteReveal(room, data.color);
   });
 
+  // client -> server: { code, token } 
+  // ack -> { ok, code?, started?, error? }
+  socket.on("rejoin_room", (data: {code: string; token: string }, ack?: Function) => {
+    if(socket.data.roomCode) {
+      return ack?.({ ok: false, error: "You are already in a room."});
+    }
+
+    const room = rooms.get((data?.code || "").toUpperCase());
+    const player = room?.players.find((p) => !!data?.token && p.token === data.token);
+    if(!room || !player){
+      return ack?.({ ok: false, error: "Cannot rejoin: room or player not found"});
+    }
+
+    // the old socket might not be recognized as dead yet: kick it out
+    const oldSocket = io.sockets.sockets.get(player.id);
+    if(oldSocket && oldSocket.id !== socket.id) {
+      delete oldSocket.data.roomCode;
+      oldSocket.leave(room.code);
+      oldSocket.disconnect(true);
+    }
+
+    // cancel the "remove the player" timer
+    if(player.dcTimer) clearTimeout(player.dcTimer);
+    player.dcTimer = null;
+    player.disconnected = false;
+
+    swapPlayerId(room, player, socket.id);
+
+    socket.join(room.code);
+    socket.data.roomCode = room.code;
+    ack?.({ ok: true, code: room.code, started: room.started});
+
+    broadcastRoom(room);
+    if(room.started) sendGameState(room, "game_updated");
+  });
+
   socket.on("leave_room", (data: unknown, ack?: Function) => {
     removePlayerFromRoom(socket);
     ack?.({ ok: true });
@@ -526,6 +600,20 @@ io.on("connection", (socket: Socket) => {
 
   socket.on("disconnect", (reason) => {
     console.log("disconnected:", socket.id, "reason:", reason);
+
+    const room = rooms.get(socket.data.roomCode);
+    const player = room?.players.find((p) => p.id === socket.id);
+
+    // "on purpose" = the player or the server closed the connection deliberately
+    const onPurpose = reason === "client namespace disconnect" || reason === "server shutting down";
+
+    // connection LOST during a running game: keep the seat for a while
+    if (room && player && room.started && !room.winnerId && !onPurpose) {
+      socket.leave(room.code);
+      delete socket.data.roomCode;
+      return markDisconnected(room, player);
+    }
+
     removePlayerFromRoom(socket);
   });
 

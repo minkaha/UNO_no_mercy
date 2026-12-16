@@ -28,6 +28,9 @@ export type Player = {
   name: string;
   hand: Card[];   // the cards in the player's hand (PRIVATE: never send to others)
   eliminated?: boolean;   // true once the player is knocked out by the Mercy rule (25+ cards)
+  token?: string; // lets player come back after a disconnect
+  disconnected?: boolean; // true while the player's connection is lost
+  dcTimer?: NodeJS.Timeout | null; // timer that removes player is they never come back
 };
 
 // ---------- BUILDING THE DECK ----------

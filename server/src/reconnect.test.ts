@@ -1,0 +1,108 @@
+import "./testEnv"; // MUST stay first: shorter timers for the tests
+import { test, before, after} from "node:test";
+import assert from "node:assert/strict";
+import { AddressInfo } from "net";
+import { io as Client, Socket } from "socket.io-client";
+import { httpServer, io, rooms } from "./index";
+
+let url = "";
+const clients: Socket[] = [];
+
+before(async () => {
+    await new Promise<void>((res) => httpServer.listen(0, res)); // random free port
+    url = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
+});
+
+after(() => {
+    clients.forEach((c) => c.disconnect());
+    io.close();
+});
+
+function connect(): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    const s = Client(url, { forceNew: true, reconnection: false });
+    clients.push(s);
+    s.on("connect", () => resolve(s));
+    s.on("connect_error", reject);
+  });
+}
+
+// emit + wait for the ack (fails after 2s)
+const request = (s: Socket, event: string, data: unknown = {}): Promise<any> =>
+  s.timeout(2000).emitWithAck(event, data);
+
+// waits for a game_updated that satisfies a condition
+const waitForState = (s: Socket, check: (state: any) => boolean): Promise<any> =>
+  new Promise((resolve) => {
+    const handler = (state: any) => {
+      if (check(state)) {
+        s.off("game_updated", handler);
+        resolve(state);
+      }
+    };
+    s.on("game_updated", handler);
+  });
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const c = (id: string, color: any, value: any) => ({ id, color, value });
+
+// Simulates a REAL connection loss (the server sees "transport close").
+// socket.disconnect() would NOT work: the server treats it as leaving on purpose.
+const loseConnection = (s: Socket) => (s.io as any).engine.close();
+
+// starts a game with n players and remembers everybody's token
+async function startGame(n: number) {
+  const sockets: Socket[] = [];
+  const tokens: string[] = [];
+  for (let i = 0; i < n; i++) sockets.push(await connect());
+  const created = await request(sockets[0], "create_room", { name: "P0" });
+  tokens.push(created.token);
+  for (let i = 1; i < n; i++) {
+    const joined = await request(sockets[i], "join_room", { code: created.code, name: `P${i}` });
+    tokens.push(joined.token);
+  }
+  await request(sockets[0], "start_game");
+  const room = rooms.get(created.code)!;
+  // lets the test decide the top card and everybody's hand
+  const setTable = (top: any, hands: any[][]) => {
+    room.discardPile = [top];
+    room.currentColor = top.color;
+    hands.forEach((h, i) => (room.players[i].hand = h));
+  };
+  return { code: created.code as string, sockets, tokens, room, setTable };
+}
+
+test("lost connection during a game: the player keeps their seat and cards", async () => {
+  const { sockets, room, setTable } = await startGame(3);
+  setTable(c("top", "red", "5"), [[c("a", "red", "1")], [c("x", "blue", "2"), c("y", "blue", "3")], [c("z", "blue", "4")]]);
+
+  const state = waitForState(sockets[0], (st) => st.players.some((p: any) => p.connected === false));
+  loseConnection(sockets[1]);
+  const st = await state;
+
+  assert.equal(st.players.length, 3);              // nobody was removed
+  assert.equal(st.players[1].connected, false);    // the others see who dropped
+  assert.equal(st.players[1].cardCount, 2);        // the cards are still there
+  assert.equal(room.players.length, 3);
+});
+
+test("rejoin_room: same seat, same hand, new socket id", async () => {
+  const { code, sockets, tokens, setTable } = await startGame(3);
+  setTable(c("top", "red", "5"), [[c("a", "red", "1")], [c("x", "blue", "2"), c("y", "blue", "3")], [c("z", "blue", "4")]]);
+  const oldId = sockets[1].id;
+
+  const gone = waitForState(sockets[0], (st) => st.players[1].connected === false);
+  loseConnection(sockets[1]);
+  await gone;
+
+  const fresh = await connect();                                   // a new connection = a new socket id
+  const back = waitForState(fresh, () => true);                    // register BEFORE rejoining
+  const reply = await request(fresh, "rejoin_room", { code, token: tokens[1] });
+  assert.equal(reply.ok, true);
+
+  const st = await back;
+  assert.deepEqual(st.yourHand.map((x: any) => x.id), ["x", "y"]); // the private hand is back
+  assert.equal(st.players[1].id, fresh.id);
+  assert.notEqual(fresh.id, oldId);
+  assert.equal(st.players[1].connected, true);
+});
