@@ -92,6 +92,18 @@ function sendGameState(
   }
 }
 
+// The host left (or lost connection): a random player takes over.
+// Players who are connected are preferred. With allowDisconnected = false
+// nothing changes when nobody else is connected.
+function pickNewHost(room: Room, oldHostId: string, allowDisconnected: boolean) {
+  let pool = room.players.filter((p) => p.id !== oldHostId && !p.disconnected);
+  if (pool.length === 0 && allowDisconnected) {
+    pool = room.players.filter((p) => p.id !== oldHostId);
+  }
+  if (pool.length === 0) return;
+  room.hostId = pool[0].id;
+}
+
 // when a player leaves a room, he has to be disconnected from the server
 function removePlayerFromRoom(socket: Socket) {
   const roomCode = socket.data.roomCode;
@@ -152,7 +164,7 @@ function removePlayerById(roomCode: string, playerId: string) {
   } else {
     //if the host left, assign a new host
     if(room.hostId === playerId) {
-      room.hostId = room.players[0].id;
+      pickNewHost(room, playerId, true);
     }
 
     //send updated lobby to remaining players
@@ -312,7 +324,6 @@ function finishRoulette(room: Room){
   finishAction(room, 1);                       // the victim loses the turn
 }
 
-
 // The connection was lost during a game: keep the seat and the cards for RECONNECT_MS.
 // If the player does not come back in time, they are removed like a normal leave.
 function markDisconnected(room: Room, player: Player) {
@@ -320,6 +331,9 @@ function markDisconnected(room: Room, player: Player) {
   if(player.dcTimer) clearTimeout(player.dcTimer);
   const oldId = player.id;
   player.dcTimer = setTimeout(() => removePlayerById(room.code, oldId), RECONNECT_MS);
+
+  if(room.hostId === oldId) pickNewHost(room, oldId, false);
+
   sendGameState(room, "game_updated"); // the others see connected: false
   broadcastRoom(room);
 }
@@ -436,6 +450,42 @@ io.on("connection", (socket: Socket) => {
 
     // each player receives ONLY their own hand
     sendGameState(room, "game_started");
+  });
+
+  // client -> server: (no data). Only the host, and only after the game is over.
+  // Everybody goes back to the lobby of the SAME room (same code, same players).
+  // Then the host can press start_game again for a new game.
+  // ack -> { ok, error? }
+  socket.on("play_again", (_data: unknown, ack?: Function) => {
+    const room = rooms.get(socket.data.roomCode);
+    if (!room) return ack?.({ ok: false, error: "Not in a room" });
+    if (room.hostId !== socket.id) return ack?.({ ok: false, error: "Only the host can start a new game" });
+    if (!room.started || !room.winnerId) return ack?.({ ok: false, error: "The game is not over yet" });
+
+    clearTurnTimer(room);
+    clearRouletteTimer(room);
+
+    // reset everything that belongs to the finished game (start_game rebuilds the rest)
+    room.started = false;
+    room.winnerId = null;
+    room.drawPile = [];
+    room.discardPile = [];
+    room.setAside = [];
+    room.currentTurnId = "";
+    room.direction = 1;
+    room.currentColor = "wild";
+    room.pendingDraw = 0;
+    room.pendingType = null;
+    room.hasDrawn = false;
+    room.roulette = null;
+    for (const p of room.players) {
+      p.hand = [];
+      p.eliminated = false;
+    }
+
+    ack?.({ ok: true });
+    io.to(room.code).emit("back_to_lobby", { code: room.code }); // clients: leave the game screen
+    broadcastRoom(room);                                         // and show the lobby
   });
 
   // client -> server: { cardId, chosenColor?, targetId? }

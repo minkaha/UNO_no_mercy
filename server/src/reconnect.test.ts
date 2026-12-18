@@ -163,3 +163,22 @@ test("leave_room during a game removes the player at once (no grace period)", as
   assert.equal(room.players.length, 2);                    // gone immediately
   assert.ok(room.players.every((p) => !p.disconnected));   // nobody is left "waiting to reconnect"
 });
+
+test("host loses connection: another player becomes host at once, the old host returns as a normal player", async () => {
+  const { code, sockets, tokens, room, setTable } = await startGame(3);
+  setTable(c("top", "red", "5"), [[c("a", "red", "1")], [c("x", "blue", "2")], [c("z", "blue", "4")]]);
+
+  const gone = waitForState(sockets[1], (st) => st.players[0].connected === false);
+  loseConnection(sockets[0]);                 // sockets[0] is the host
+  await gone;
+
+  const oldHostSeat = room.players[0];
+  assert.ok(room.hostId === sockets[1].id || room.hostId === sockets[2].id);   // not stuck on the offline host
+  const newHostId = room.hostId;
+
+  const back = await connect();
+  const reply = await request(back, "rejoin_room", { code, token: tokens[0] });
+  assert.equal(reply.ok, true);
+  assert.equal(room.hostId, newHostId);       // the old host does not take it back
+  assert.equal(oldHostSeat.id, back.id);      // but has their seat again
+});

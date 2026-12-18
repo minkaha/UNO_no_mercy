@@ -532,3 +532,65 @@ for (const value of ["0", "7", "discard_all", "wild_reverse_draw4"] as const) {
     assert.deepEqual(room.players.map((p: any) => p.hand.length), [0, 2]);
   });
 }
+
+test("play_again: after game over the host sends everybody back to the lobby and can start a new game", async () => {
+  const { sockets, room, setTable } = await startGame(2);
+  setTable(c("top", "red", "5"), [[c("a", "red", "9")], [c("x", "red", "2")]]);
+  const over = waitFor(sockets[1], "game_updated");
+  await request(sockets[0], "play_card", { cardId: "a" });
+  assert.equal((await over).winnerId, sockets[0].id);
+
+  const lobby0 = waitFor(sockets[0], "back_to_lobby");
+  const lobby1 = waitFor(sockets[1], "back_to_lobby");
+  const reply = await request(sockets[0], "play_again");
+  assert.equal(reply.ok, true);
+  assert.equal((await lobby0).code, room.code);
+  await lobby1;
+
+  assert.equal(room.started, false);
+  assert.equal(room.winnerId, null);
+  assert.equal(room.players.length, 2);                  // same players, same room
+  assert.ok(room.players.every((p) => p.hand.length === 0 && !p.eliminated));
+
+  const again = await request(sockets[0], "start_game");
+  assert.equal(again.ok, true);
+  assert.ok(room.players.every((p) => p.hand.length === 7));   // a fresh deal
+  assert.equal(room.winnerId, null);
+});
+
+test("play_again: only the host can do it", async () => {
+  const { sockets, room, setTable } = await startGame(2);
+  setTable(c("top", "red", "5"), [[c("a", "red", "9")], [c("x", "red", "2")]]);
+  await request(sockets[0], "play_card", { cardId: "a" });   // p0 wins
+
+  const bad = await request(sockets[1], "play_again");
+  assert.equal(bad.ok, false);
+  assert.equal(room.started, true);                          // nothing changed
+  assert.equal(room.winnerId, sockets[0].id);
+});
+
+test("play_again: refused while the game is still running", async () => {
+  const { sockets, room } = await startGame(2);
+  const bad = await request(sockets[0], "play_again");
+  assert.equal(bad.ok, false);
+  assert.equal(room.started, true);
+});
+
+test("host leaves at game over: a random remaining player becomes host and can play again", async () => {
+  const { sockets, room, setTable } = await startGame(3);
+  setTable(c("top", "red", "5"), [[c("a", "red", "9")], [c("x", "red", "2")], [c("y", "red", "3")]]);
+  const over = waitFor(sockets[1], "game_updated");
+  await request(sockets[0], "play_card", { cardId: "a" });   // p0 (the host) wins
+  await over;
+
+  const hostId = sockets[0].id;
+  await request(sockets[0], "leave_room");                   // the host leaves
+  assert.equal(room.players.length, 2);
+  assert.notEqual(room.hostId, hostId);
+  const newHost = sockets.find((s) => s.id === room.hostId)!;
+  assert.ok(newHost === sockets[1] || newHost === sockets[2]);
+
+  const reply = await request(newHost, "play_again");        // the new host can restart
+  assert.equal(reply.ok, true);
+  assert.equal(room.started, false);
+});
