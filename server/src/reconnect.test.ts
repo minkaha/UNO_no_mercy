@@ -106,3 +106,60 @@ test("rejoin_room: same seat, same hand, new socket id", async () => {
   assert.notEqual(fresh.id, oldId);
   assert.equal(st.players[1].connected, true);
 });
+
+// TEST 1: if a player drops and never returns, they are removed after the grace period.
+test("grace period over: a player who never comes back is removed", async () => {
+  // 3 fake players in a running game
+  const { sockets, room, setTable } = await startGame(3);
+  // rig the game so the state is predictable (hands don't matter much here)
+  setTable(c("top", "red", "5"), [[c("a", "red", "1")], [c("x", "blue", "2")], [c("z", "blue", "4")]]);
+
+  // player 0 listens until the server reports only 2 players left.
+  // This must happen AFTER the grace period (RECONNECT_MS is 700 ms in tests, 60 s for real).
+  const gone = waitForState(sockets[0], (st) => st.players.length === 2);
+
+  // player 1's connection dies (like losing wifi)
+  loseConnection(sockets[1]);
+
+  // wait until the server removes them
+  const st = await gone;
+
+  assert.equal(st.players.length, 2);    // what the other players are told
+  assert.equal(room.players.length, 2);  // what the server actually stores
+});
+
+// TEST 2: only the real owner of the seat can come back (the token is the secret).
+test("rejoin_room: a wrong token is rejected and the seat stays reserved", async () => {
+  // tokens[i] is the secret that player i received when they joined
+  const { code, sockets, tokens, room, setTable } = await startGame(3);
+  setTable(c("top", "red", "5"), [[c("a", "red", "1")], [c("x", "blue", "2")], [c("z", "blue", "4")]]);
+
+  // wait until the server marks player 1 as "connected: false"
+  const gone = waitForState(sockets[0], (st) => st.players[1].connected === false);
+  loseConnection(sockets[1]);
+  await gone;
+
+  // someone else tries to take the seat with a made-up token -> must be refused
+  const intruder = await connect();
+  const bad = await request(intruder, "rejoin_room", { code, token: "not-the-token" });
+  assert.equal(bad.ok, false);
+  // the seat is still waiting for the real player
+  assert.equal(room.players[1].disconnected, true);
+
+  // the real player comes back with their real token -> accepted
+  const real = await connect();
+  const good = await request(real, "rejoin_room", { code, token: tokens[1] });
+  assert.equal(good.ok, true);
+});
+
+// TEST 3: pressing Leave is different from losing connection: no waiting, removed immediately.
+test("leave_room during a game removes the player at once (no grace period)", async () => {
+  const { sockets, room, setTable } = await startGame(3);
+  setTable(c("top", "red", "5"), [[c("a", "red", "1")], [c("x", "blue", "2")], [c("z", "blue", "4")]]);
+
+  // player 1 deliberately leaves
+  await request(sockets[1], "leave_room");
+
+  assert.equal(room.players.length, 2);                    // gone immediately
+  assert.ok(room.players.every((p) => !p.disconnected));   // nobody is left "waiting to reconnect"
+});

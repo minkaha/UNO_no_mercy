@@ -398,7 +398,8 @@ io.on("connection", (socket: Socket) => {
     if (room.players.length >= MAX_PLAYERS) return ack?.({ ok: false, error: "Room is full" });
 
     const token = randomUUID();
-    room.players.push({ id: socket.id, name: data.name || "Player", hand: [], token });    socket.join(room.code);
+    room.players.push({ id: socket.id, name: data.name || "Player", hand: [], token });    
+    socket.join(room.code);
     socket.data.roomCode = room.code;
     ack?.({ ok: true, code: room.code, token });
     broadcastRoom(room);
@@ -610,9 +611,8 @@ io.on("connection", (socket: Socket) => {
 
     // connection LOST during a running game: keep the seat for a while
     if (room && player && room.started && !room.winnerId && !onPurpose) {
-      socket.leave(room.code);
-      delete socket.data.roomCode;
-      return markDisconnected(room, player);
+      markDisconnected(room, player);
+      return;
     }
 
     removePlayerFromRoom(socket);
