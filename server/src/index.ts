@@ -357,7 +357,8 @@ io.on("connection", (socket: Socket) => {
     const room: Room = {
       code,
       hostId: socket.id,
-      players: [{ id: socket.id, name: data?.name || "Player", hand: [], token }],      started: false,
+      players: [{ id: socket.id, name: data?.name || "Player", hand: [], token }], 
+      started: false,
       drawPile: [],
       discardPile: [],
       currentTurnId: "",
