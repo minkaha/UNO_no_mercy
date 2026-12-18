@@ -41,7 +41,16 @@ class MainActivity : ComponentActivity() {
 
     //creates the object that will talk to your server.
     // Both the listener and the Create button use this same object
-    private val socketManager = SocketManager()
+    private val prefs by lazy { getSharedPreferences("uno_settings", MODE_PRIVATE) }
+    private val serverUrl: String
+        get() = prefs.getString("server_url", null) ?: DEFAULT_SERVER_URL
+    private val socketManager by lazy { SocketManager(serverUrl) }
+
+    // saves the new address and restarts the screen, which creates a new SocketManager
+    private fun saveServerUrlAndReconnect(url: String) {
+        prefs.edit().putString("server_url", url).apply()
+        recreate()
+    }
     private var latestRoom by mutableStateOf<RoomState?>(null)
 
     //This will store the ID of the player using this particular Android application.
@@ -193,11 +202,9 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.padding(innerPadding),
                             connected = false,
                             connectionError = connectionError,
-
-                            onReconnect = if(connectionError != null) {
-                                {recreate()}
-                            } else {null},
-
+                            serverUrl = serverUrl,                                        // NEW
+                            onServerUrlSave = { saveServerUrlAndReconnect(it) },          // NEW
+                            onReconnect = if(connectionError != null) { {recreate()} } else {null},
                             onCreateRoom = {},
                             onJoinRoom = {_, _ -> }
                         )
@@ -226,7 +233,9 @@ fun HomeScreen(
     connected: Boolean = true,
     onReconnect: (() -> Unit)? = null,
     onCreateRoom: (String) -> Unit,
-    onJoinRoom: (String, String) -> Unit
+    onJoinRoom: (String, String) -> Unit,
+    serverUrl: String = DEFAULT_SERVER_URL ,
+    onServerUrlSave: ((String) -> Unit)? = null,
 ) {
     var playerName by remember { mutableStateOf("") }
     var roomCode by remember { mutableStateOf("") }
@@ -274,6 +283,30 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Reconnect")
+                }
+            }
+
+            if (onServerUrlSave != null) {
+                var urlText by remember { mutableStateOf(serverUrl) }
+                var urlError by remember { mutableStateOf<String?>(null) }
+
+                OutlinedTextField(
+                    value = urlText,
+                    onValueChange = { urlText = it; urlError = null },
+                    label = { Text("Server address") },
+                    supportingText = { Text(urlError ?: "e.g. 192.168.1.20:3000 (emulator: 10.0.2.2:3000)") },
+                    isError = urlError != null,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        val url = normalizeServerUrl(urlText)
+                        if (url == null) urlError = "Not a valid address" else onServerUrlSave(url)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Use this address")
                 }
             }
         }

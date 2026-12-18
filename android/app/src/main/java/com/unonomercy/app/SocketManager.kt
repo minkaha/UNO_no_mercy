@@ -9,6 +9,23 @@ import io.socket.client.AckWithTimeout
 import org.json.JSONObject
 import android.os.Handler
 
+const val DEFAULT_SERVER_URL = "http://10.0.2.2:3000" // emulator -> your PC
+
+// Turns what the user typed ("192.168.1.20", "192.168.1.20:3000", "http://...")
+// into a full URL. Returns null if it can't be a valid address.
+fun normalizeServerUrl(input: String): String? {
+    var url = input.trim().trimEnd('/')
+    if (url.isEmpty()) return null
+    if (!url.startsWith("http://") && !url.startsWith("https://")) url = "http://$url"
+    // plain http without a port: add the server's default port
+    if (url.startsWith("http://") && !url.substringAfter("://").contains(":")) url += ":3000"
+    return try {
+        if (URI.create(url).host.isNullOrBlank()) null else url
+    } catch (e: IllegalArgumentException) {
+        null
+    }
+}
+
 //LobbyPlayer keeps one player’s ID and name together
 // to distinguish players with same name
 data class LobbyPlayer(
@@ -22,18 +39,16 @@ data class RoomState(
     val players: List <LobbyPlayer>
 )
 
-class SocketManager {
+class SocketManager(serverUrl: String = DEFAULT_SERVER_URL) {
     //prepare the object that will communicate with the server
     // keyword private means that other parts of the application cannot directly access this variable.
     //They will need to use the functions provided by SocketManager. (encapsulation)
     private val socket: Socket = IO.socket(
-        URI.create("http://10.0.2.2:3000"),
+        URI.create(serverUrl),                 // was "http://10.0.2.2:3000"
         IO.Options().apply{
-            //teh socket will not automatically reconnect after losing the connection
             reconnection = false
-
-            // when we create a new connection, we don't reuse an old connection manager
             forceNew = true
+            timeout = 5000                     // NEW: fail after 5 s instead of waiting ~20 s
         }
     )
     private val mainThread = Handler(Looper.getMainLooper())
