@@ -124,6 +124,13 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // the host pressed play agian: forget the finished game, show the lobby
+        socketManager.listenForBackToLobby { code ->
+            if(connected && latestRoom?.code == code) {
+                latestGameStart = null
+            }
+        }
+
         //socketManager.connect() starts the connection.
         // By this point the listener is already registered,
         //so it can receive the first room update.
@@ -250,6 +257,10 @@ class MainActivity : ComponentActivity() {
 
                                     drawCard = { onResult ->
                                         socketManager.drawCard(onResult)
+                                    },
+
+                                    playAgain = { onResult ->
+                                        socketManager.playAgain(onResult)
                                     }
                                 )
                             }

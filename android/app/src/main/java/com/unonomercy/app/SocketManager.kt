@@ -572,6 +572,29 @@ class SocketManager(
         )
     }
 
+    // host only, after the game is over: everybody goes back to the lobby of the same room
+    fun playAgain(
+        onResult: (String?) -> Unit
+    ) {
+        requestGameAction(
+            "play_again",
+            JSONObject(),
+            onResult
+        )
+    }
+
+    // the server sends "back_to_lobby" to everybody in the room when the host presses "play again"
+    fun listenForBackToLobby(
+        onBackToLobby: (String) -> Unit
+    ) {
+        socket.on("back_to_lobby") { args ->
+            val data = args.firstOrNull() as? JSONObject ?: return@on
+            val code = data.optString("code")
+
+            updateUi{onBackToLobby(code)}
+        }
+    }
+
     // Request to draw a card
     fun drawCard(
         onResult: (String?) -> Unit

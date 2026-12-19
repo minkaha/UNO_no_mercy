@@ -27,6 +27,7 @@ fun UnoApp(
     playCard:(String, (String?) -> Unit, String?, String?) -> Unit,
     chooseRouletteColor: (String, (String?) -> Unit) -> Unit,
     drawCard: ((String?) -> Unit) -> Unit,
+    playAgain:((String?) -> Unit) -> Unit,
 
     resetConnection: (String) -> Unit,
     reconnecting: Boolean = false, // gameplay buttons disabled while true
@@ -55,6 +56,12 @@ fun UnoApp(
 
     // variable tells the application wether a player us waiting for the server to respond to a gameplay action
     var acting by remember {mutableStateOf(false)}
+
+    // true while we wait for the server to answer "Play again"
+    var playingAgain by remember { mutableStateOf(false) }
+
+    // the game-over screen appears a moment AFTER the winner is known (see the LaunchedEffect below)
+    var showGameOver by remember { mutableStateOf(false) }
 
     // true while the "leave the room?" confirmation is on screen
     var confirmingLeave by remember { mutableStateOf(false) }
@@ -141,6 +148,24 @@ fun UnoApp(
         }
     }
 
+    // host only: ask the server to bring everybody back to the lobby
+    fun requestPlayAgain() {
+        if(playingAgain || leaving) return
+
+        // the server accepts it only from the host
+        if(myPlayerId != room?.hostId) return
+
+        playingAgain = true
+        error = null
+
+        playAgain { playAgainError ->
+            playingAgain = false
+            if(playAgainError != null) {
+                error = playAgainError
+            }
+        }
+    }
+
     //give the user a way to retry if server never finishes responding
     LaunchedEffect(creating, room, attempt) {
         if(room != null){
@@ -159,6 +184,16 @@ fun UnoApp(
             //if game info does not arrive within 8 sec, we display an error
             delay(8_000)
             resetConnection("No game information received. Please reconnect.")
+        }
+    }
+
+    LaunchedEffect(game?.winnerId) {
+        if(game?.winnerId != null) {
+            delay(1_500)
+            error = null          // forget old messages like "Not your turn"
+            showGameOver = true
+        } else {
+            showGameOver = false
         }
     }
 
@@ -253,6 +288,19 @@ fun UnoApp(
                     }
                 }
             }
+        )
+    } else if (game != null && game.winnerId != null && showGameOver) {
+        GameOverScreen(
+            modifier = modifier,
+            game = game,
+            myPlayerId = myPlayerId,
+            isHost = myPlayerId == room.hostId,
+            playingAgain = playingAgain,
+            leaving = leaving,
+            reconnecting = reconnecting,
+            error = error,
+            onPlayAgain = { requestPlayAgain() },
+            onLeave = { requestLeave() }
         )
     } else if (game != null) {
         GameScreen(
