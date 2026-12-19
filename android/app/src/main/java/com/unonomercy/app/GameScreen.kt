@@ -804,6 +804,15 @@ private fun OpponentSeat(
                 },
                 color = contentColor
             )
+
+            if(!player.connected && !player.eliminated) {
+                Text(
+                    text = "OFFLINE",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = contentColor
+                )
+            }
         }
     }
 }

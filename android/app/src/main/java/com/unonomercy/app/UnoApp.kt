@@ -28,16 +28,19 @@ fun UnoApp(
     chooseRouletteColor: (String, (String?) -> Unit) -> Unit,
     drawCard: ((String?) -> Unit) -> Unit,
 
-    resetConnection: (String) -> Unit
+    resetConnection: (String) -> Unit,
+    reconnecting: Boolean = false, // gameplay buttons disabled while true
+    rejoinedCode: String? = null,
+    startMessage: String? = null
 ) {
-    var acceptedCode by remember {mutableStateOf<String?>(null)}
+    var acceptedCode by remember {mutableStateOf(rejoinedCode)}
 
     //variable creating tells the application whether a player si waiting to create or join a room
-    var creating by remember {mutableStateOf(false)}
+    var creating by remember {mutableStateOf(rejoinedCode != null)}
 
     // Errors related to the Home Screen
     var createRoomError by remember { mutableStateOf<String?>(null) }
-    var joinRoomError by remember { mutableStateOf<String?>(null) }
+    var joinRoomError by remember { mutableStateOf(startMessage) }
 
     // Error related to the Lobby and Game Screen
     var error by remember {mutableStateOf<String?>(null)}
@@ -259,7 +262,7 @@ fun UnoApp(
             leaving = leaving,
             acting = acting,
             error = error,
-            actionsConnected = true,
+            actionsConnected = !reconnecting,
             onBack = {confirmingLeave = true},
             onPlayCard = {cardId, chosenColor, targetId ->
                 requestGameAction { onResult ->

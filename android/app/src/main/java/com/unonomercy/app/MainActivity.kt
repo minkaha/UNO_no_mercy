@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.imePadding
@@ -23,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -31,6 +33,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.tooling.preview.Preview
 import com.unonomercy.app.ui.theme.UNO_no_mercyTheme
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.runtime.key
+
 
 //For now, we are making the connection belong to MainActivity.
 // //This is a simple approach appropriate for our first prototype.
@@ -44,7 +52,6 @@ class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("uno_settings", MODE_PRIVATE) }
     private val serverUrl: String
         get() = prefs.getString("server_url", null) ?: DEFAULT_SERVER_URL
-    private val socketManager by lazy { SocketManager(serverUrl) }
 
     // saves the new address and restarts the screen, which creates a new SocketManager
     private fun saveServerUrlAndReconnect(url: String) {
@@ -62,12 +69,22 @@ class MainActivity : ComponentActivity() {
     private var connected by mutableStateOf(false)
     private var connectionError by mutableStateOf<String?>(null)
 
+    private var reconnecting by mutableStateOf(false) // link is down, library is retrying
+    private var rejoinedCode by mutableStateOf<String?>(null) // room the server gives back to us
+    private var homeNotice by mutableStateOf<String?>(null) // message for hHome when the seat is gone
+    private var sessionEpoch by mutableIntStateOf(0) //changing it rebuilds Uno app from scratch
+
+    private val sessionStore by lazy { SessionStore(prefs) }
+    private val socketManager by lazy { SocketManager(serverUrl, sessionStore) }
+
     //function for invalidating the connection
     private fun invalidateConnection(message: String) {
 
         socketManager.disconnect()
 
         connected = false
+        reconnecting = false
+        rejoinedCode = null
 
         latestRoom = null
         latestGameStart = null
@@ -110,93 +127,141 @@ class MainActivity : ComponentActivity() {
         //socketManager.connect() starts the connection.
         // By this point the listener is already registered,
         //so it can receive the first room update.
-        socketManager.connect { isConnected, message ->
-            if(isConnected){
-                //get the player ID immediately when the connection is established
-                myPlayerId = socketManager.getPlayerId()
-
-                if(myPlayerId != null) {
-                    connectionError = null
-                    connected = true
-                } else {
-                    invalidateConnection("Invalid player ID")
+        socketManager.connect { event ->
+            when(event) {
+                ConnectionEvent.Connected -> {
+                    myPlayerId = socketManager.getPlayerId()
+                    if(myPlayerId != null) {
+                        connectionError = null
+                        reconnecting = false
+                        connected = true
+                    } else {
+                        invalidateConnection("Invalid player ID")
+                    }
                 }
-            } else {
-                invalidateConnection(message ?: "Connection lost")
+
+                // keep everything on screen and show the banner
+                ConnectionEvent.Reconnecting -> {reconnecting = true}
+
+                is ConnectionEvent.Rejoined -> {
+                    // after reconnection the socket has a new id, the server already swapped it
+                    myPlayerId = socketManager.getPlayerId()
+                    connectionError = null
+                    homeNotice = null
+                    rejoinedCode = event.code
+                    reconnecting = false
+                    connected = true
+                    sessionEpoch++
+                }
+
+                is ConnectionEvent.RejoinFailed -> {
+                    myPlayerId = socketManager.getPlayerId()
+                    latestRoom = null
+                    latestGameStart = null
+                    rejoinedCode = null
+                    homeNotice = "Connection lost: you are no longer in that room."
+                    connectionError = null
+                    reconnecting = false
+                    connected = true
+                    sessionEpoch++
+                }
+
+                is ConnectionEvent.Failed -> invalidateConnection(event.message)
             }
         }
 
         setContent {
             UNO_no_mercyTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                ) { innerPadding ->
                     if(connected) {
-                        UnoApp( //the job to decide which screen to display is given to the UnoApp
-                            modifier = Modifier.padding(innerPadding),
-                            latestRoom = latestRoom,
-                            myPlayerId = myPlayerId,
-                            latestGameStart = latestGameStart,
-                            resetConnection = {message ->
-                                invalidateConnection(message)
-                            },
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            key(sessionEpoch) { // new epoch = Uno App starts again with clean state
+                                UnoApp( //the job to decide which screen to display is given to the UnoApp
+                                    modifier = Modifier.padding(innerPadding),
+                                    latestRoom = latestRoom,
+                                    myPlayerId = myPlayerId,
+                                    latestGameStart = latestGameStart,
+                                    reconnecting = reconnecting,
+                                    rejoinedCode = rejoinedCode,
+                                    startMessage = homeNotice,
+                                    resetConnection = { message ->
+                                        invalidateConnection(message)
+                                    },
 
-                            createRoom = { name, onResult ->
-                                //we clean the previous room info before attempting to enter a new one
-                                latestRoom = null
-                                latestGameStart = null
-                                // socketManager.createRoom(name) sends the request
-                                socketManager.createRoom(name) { code, createError ->
-                                    onResult(code, createError)
-                                }
-                            },
-
-                            joinRoom = { name, code, onResult ->
-
-                                latestRoom= null
-                                latestGameStart = null
-
-                                socketManager.joinRoom(name, code) { joinedCode, joinError ->
-                                    onResult(joinedCode, joinError)
-                                }
-                            },
-
-                            leaveRoom = { onResult ->
-                                socketManager.leaveRoom { leaveError ->
-                                    //once the server confirms that we have left,
-                                    // we no longer need to store info about the old room
-                                    if (leaveError == null) {
+                                    createRoom = { name, onResult ->
+                                        //we clean the previous room info before attempting to enter a new one
                                         latestRoom = null
                                         latestGameStart = null
+                                        // socketManager.createRoom(name) sends the request
+                                        socketManager.createRoom(name) { code, createError ->
+                                            onResult(code, createError)
+                                        }
+                                    },
+
+                                    joinRoom = { name, code, onResult ->
+
+                                        latestRoom = null
+                                        latestGameStart = null
+
+                                        socketManager.joinRoom(
+                                            name,
+                                            code
+                                        ) { joinedCode, joinError ->
+                                            onResult(joinedCode, joinError)
+                                        }
+                                    },
+
+                                    leaveRoom = { onResult ->
+                                        socketManager.leaveRoom { leaveError ->
+                                            //once the server confirms that we have left,
+                                            // we no longer need to store info about the old room
+                                            if (leaveError == null) {
+                                                latestRoom = null
+                                                latestGameStart = null
+                                            }
+                                            onResult(leaveError)
+                                        }
+                                    },
+
+                                    startGame = { onResult ->
+                                        socketManager.startGame { startError ->
+                                            onResult(startError)
+                                        }
+                                    },
+
+                                    playCard = { cardId, onResult, chosenColor, targetId ->
+                                        socketManager.playCard(
+                                            cardId = cardId,
+                                            onResult = onResult,
+                                            chosenColor = chosenColor,
+                                            targetId = targetId
+                                        )
+                                    },
+
+                                    chooseRouletteColor = { color, onResult ->
+                                        socketManager.chooseRouletteColor(
+                                            color = color,
+                                            onResult = onResult
+                                        )
+                                    },
+
+                                    drawCard = { onResult ->
+                                        socketManager.drawCard(onResult)
                                     }
-                                    onResult(leaveError)
-                                }
-                            },
-
-                            startGame = { onResult ->
-                                socketManager.startGame { startError ->
-                                    onResult(startError)
-                                }
-                            },
-
-                            playCard = { cardId, onResult, chosenColor, targetId ->
-                                socketManager.playCard(
-                                    cardId = cardId,
-                                    onResult = onResult,
-                                    chosenColor = chosenColor,
-                                    targetId = targetId
                                 )
-                            },
-
-                            chooseRouletteColor = { color, onResult ->
-                                socketManager.chooseRouletteColor(
-                                    color = color,
-                                    onResult = onResult
-                                )
-                            },
-
-                            drawCard = { onResult ->
-                                socketManager.drawCard(onResult)
                             }
-                        )
+
+                            if(reconnecting) {
+                                ReconnectingBanner(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(innerPadding)
+                                )
+                            }
+                        }
                     } else {
                         HomeScreen(
                             modifier = Modifier.padding(innerPadding),
@@ -456,7 +521,11 @@ fun HomeScreen(
     }
 }
 
-@Preview(showBackground = true)
+@Preview(
+    showBackground = true,
+    widthDp = 851,
+    heightDp = 393
+    )
 @Composable
 fun HomeScreenPreview() {
     UNO_no_mercyTheme {

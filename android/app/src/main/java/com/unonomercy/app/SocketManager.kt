@@ -11,6 +11,9 @@ import android.os.Handler
 
 const val DEFAULT_SERVER_URL = "http://10.0.2.2:3000" // emulator -> your PC
 
+// How long we keep trying before giving up. Keep equal to RECONNECT_MS in server/src/index.ts.
+const val RECONNECT_WINDOW_MS = 60_000L
+
 // Turns what the user typed ("192.168.1.20", "192.168.1.20:3000", "http://...")
 // into a full URL. Returns null if it can't be a valid address.
 fun normalizeServerUrl(input: String): String? {
@@ -39,14 +42,27 @@ data class RoomState(
     val players: List <LobbyPlayer>
 )
 
-class SocketManager(serverUrl: String = DEFAULT_SERVER_URL) {
+sealed class ConnectionEvent {
+    object Connected: ConnectionEvent() // connected -> no room to restore
+    object Reconnecting: ConnectionEvent() // link dropped, library is retrying
+    data class Rejoined(val code: String): ConnectionEvent() // server gave our seat back
+    data class RejoinFailed(val message: String): ConnectionEvent() // seat is gone
+    data class Failed(val message: String): ConnectionEvent() // we gave up
+}
+
+class SocketManager(
+    serverUrl: String = DEFAULT_SERVER_URL,
+    private val sessionStore: SessionStore
+) {
     //prepare the object that will communicate with the server
     // keyword private means that other parts of the application cannot directly access this variable.
     //They will need to use the functions provided by SocketManager. (encapsulation)
     private val socket: Socket = IO.socket(
         URI.create(serverUrl),                 // was "http://10.0.2.2:3000"
         IO.Options().apply{
-            reconnection = false
+            reconnection = true // library retries by itself
+            reconnectionDelay = 1000 // first retryafter 1s
+            reconnectionDelayMax = 3000 // ...then about every 3s
             forceNew = true
             timeout = 5000                     // NEW: fail after 5 s instead of waiting ~20 s
         }
@@ -60,12 +76,25 @@ class SocketManager(serverUrl: String = DEFAULT_SERVER_URL) {
         }
     }
 
-    private var connectionListener: ((Boolean, String?) -> Unit)? = null
+    private var connectionListener: ((ConnectionEvent) -> Unit)? = null
+
+    // true after the first successful connection. Before that, failures are reported at once.
+    @Volatile
+    private var everConnected = false
+
+    // runs if we can't get abck within RECONNECT_WINDOW_MS
+    private val giveUp = Runnable {
+        if(!closed && !socket.connected()) {
+            connectionFailed("Could not reconnect to the server.")
+        }
+    }
+
+    private fun notifyConnection(event: ConnectionEvent) {
+        updateUi{ connectionListener?.invoke(event)}
+    }
 
     private fun connectionFailed(message: String) {
-        //invoke() executes a function stored inside a variable
-        // ?. prevents us from executing it if no listener has been registered yet
-        updateUi{connectionListener?.invoke(false, message)}
+        notifyConnection(ConnectionEvent.Failed(message))
     }
 
     //reusable request function
@@ -76,7 +105,13 @@ class SocketManager(serverUrl: String = DEFAULT_SERVER_URL) {
     ){
         //Check that we are connected to the server
         if(!socket.connected()) {
-            connectionFailed("Server is not connected")
+            updateUi {
+                onReply(
+                    JSONObject()
+                        .put("ok", false)
+                        .put("error", "Connection lost. Reconnecting...")
+                )
+            }
             return
         }
 
@@ -86,7 +121,15 @@ class SocketManager(serverUrl: String = DEFAULT_SERVER_URL) {
 
             object : AckWithTimeout(5000) {
 
+                private var finished = false // onTimeout() can be called twice
+
                 override fun onTimeout() {
+                    if(finished) return
+                    finished = true
+
+                    // called for every pending request when the link drops:
+                    // the automatic reconnection handles it, so do nothing
+                    if(!socket.connected()) return
 
                     connectionFailed(
                         "No server response. Please reconnect."
@@ -94,6 +137,7 @@ class SocketManager(serverUrl: String = DEFAULT_SERVER_URL) {
                 }
 
                 override fun onSuccess(vararg args: Any?) {
+                    finished = true
 
                     val reply = args.firstOrNull() as? JSONObject
 
@@ -123,9 +167,14 @@ class SocketManager(serverUrl: String = DEFAULT_SERVER_URL) {
         sendRequest(event, data) { reply ->
             if(reply.optBoolean("ok")) {
                 val code = reply.optString("code")
+                val token = reply.optString("token")
                 if(code.isBlank()) {
                     connectionFailed("Invalid room code received")
                 } else {
+                    // the room and our secret token are the key to rejoin later
+                    if(token.isNotBlank()) {
+                        sessionStore.save(RoomSession(code, token))
+                    }
                     onResult(code, null)
                 }
             } else {
@@ -139,28 +188,68 @@ class SocketManager(serverUrl: String = DEFAULT_SERVER_URL) {
     }
 
     fun connect(
-        onConnectionChanged: (Boolean, String?) -> Unit
+        onEvent: (ConnectionEvent) -> Unit
     ){
-        connectionListener = onConnectionChanged
+        connectionListener = onEvent
 
         // this tells the application what to do when a connection is established successfully
         socket.on(Socket.EVENT_CONNECT) {
             Log.d("SocketManager", "Connected to server")
-            updateUi{ onConnectionChanged(true, null)}
+            everConnected = true
+            mainThread.removeCallbacks { giveUp } // we are back, cancel the give-up timer
+
+            val session = sessionStore.load()
+            if(session == null) {
+                notifyConnection(ConnectionEvent.Connected)
+            } else {
+                rejoin(session) // take your seat back
+            }
         }
 
         // if something goes wrong, the application records an error message
         socket.on(Socket.EVENT_CONNECT_ERROR) {
            args -> Log.e("SocketManager", "Connection error", args.firstOrNull() as? Throwable)
-            connectionFailed("Could not connect to server")
+            // never connected yet: fail fast.
+            // connected before: the library keeps retrying and giveUp decides when to stop.
+
+            if(!everConnected) {connectionFailed("Could not connect to server")}
         }
 
         socket.on(Socket.EVENT_DISCONNECT) { args ->
-            Log.d("SocketManager", "Disconnected, reason: ${args.firstOrNull()}")
-            connectionFailed("Connection to server lost")
-        }
+            val reason = args.firstOrNull()?.toString()
+            Log.d("SocketManager", "Disconnected, reason: $reason}")
+            when(reason) {
+                // we called disconnect ourselves
+                "io client disconnected" -> Unit
 
+                // teh server kicked us out. Library won't retry in this case
+                "io server disconnect" -> connectionFailed("The server closed the connection")
+
+                // the link was lost, the library retries
+                else -> {
+                    notifyConnection(ConnectionEvent.Reconnecting)
+                    mainThread.removeCallbacks(giveUp)
+                    mainThread.postDelayed(giveUp, RECONNECT_WINDOW_MS)
+                }
+            }
+        }
         socket.connect()
+    }
+
+    // asks the server to put teh player back in the room, with same seat and cards
+    private fun rejoin(session: RoomSession) {
+        val data = JSONObject()
+        data.put("code", session.code)
+        data.put("token", session.token)
+
+        sendRequest("rejoin_room", data) { reply ->
+            if(reply.optBoolean("ok")) {
+                notifyConnection(ConnectionEvent.Rejoined(reply.optString("code", session.code)))
+            } else {
+                sessionStore.clear() // the seat is gone so the saved session is useless
+                notifyConnection(ConnectionEvent.RejoinFailed(reply.optString("error", "Could not rejoin the room")))
+            }
+        }
     }
 
     // removes events listeners and closes the connection
@@ -170,6 +259,8 @@ class SocketManager(serverUrl: String = DEFAULT_SERVER_URL) {
         if(closed) return
 
         closed = true
+
+        mainThread.removeCallbacks(giveUp)
 
         socket.off()
         socket.disconnect()
@@ -254,6 +345,7 @@ class SocketManager(serverUrl: String = DEFAULT_SERVER_URL) {
             JSONObject()
         ) { reply ->
             if(reply.optBoolean("ok")){
+                sessionStore.clear() // leaving on purpose means that there's no seat to come back to
                 onResult(null)
             } else {
                 onResult(reply.optString("error", "Could not leave room"))
@@ -308,7 +400,8 @@ class SocketManager(serverUrl: String = DEFAULT_SERVER_URL) {
                     id = player.getString("id"),
                     name = player.getString("name"),
                     cardCount = player.getInt("cardCount"),
-                    eliminated = player.optBoolean("eliminated", false)
+                    eliminated = player.optBoolean("eliminated", false),
+                    connected = player.optBoolean("connected", true)
                 )
             )
         }

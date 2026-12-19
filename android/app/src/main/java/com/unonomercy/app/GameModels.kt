@@ -13,7 +13,8 @@ data class GamePlayer(
     val id: String,
     val name: String,
     val cardCount: Int,
-    val eliminated: Boolean = false
+    val eliminated: Boolean = false,
+    val connected: Boolean = true // false when player is reconnecting
 )
 
 // info about a wild color roulette
