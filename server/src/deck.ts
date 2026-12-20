@@ -31,6 +31,8 @@ export type Player = {
   token?: string; // lets player come back after a disconnect
   disconnected?: boolean; // true while the player's connection is lost
   dcTimer?: NodeJS.Timeout | null; // timer that removes player is they never come back
+  unoCalled?: boolean;    // true once the player has said UNO (stays true while they hold 1-2 cards)
+  unoTimer?: NodeJS.Timeout | null; // grace timer: if it fires and UNO was not called -> penalty
 };
 
 // ---------- BUILDING THE DECK ----------

@@ -2,3 +2,4 @@
 process.env.TURN_MS = "400";
 process.env.ROULETTE_MS = "30";
 process.env.RECONNECT_MS = "700"; // grace period of 0.7 s instead of 60 s
+process.env.UNO_GRACE_MS = process.env.UNO_GRACE_MS || "5000"; // old tests must not get surprise UNO penalties

@@ -3,6 +3,7 @@ import { Server, Socket } from "socket.io";
 import { Card, Color, dealGame, Player } from "./deck";
 import {
   Room, activePlayers, advanceTurn, checkMercy, drawOne, giveCards, MERCY_LIMIT,
+  UNO_PENALTY, canCallUno, resetUnoFlags,
 } from "./room";
 import { PLAYABLE_COLORS, PlayOptions, canPlayCard, playableCards, validatePlay } from "./rules";
 import { applyCardEffect } from "./effects";
@@ -55,6 +56,7 @@ function sendGameState(
     cardCount: p.hand.length,
     eliminated: !!p.eliminated,
     connected: !p.disconnected,
+    calledUno: !!p.unoCalled,
   }));
 
   // roulette info is PUBLIC: while the victim draws, everybody sees the revealed cards
@@ -131,6 +133,7 @@ function removePlayerById(roomCode: string, playerId: string) {
 
   // the player is being removed: their "grace period" timer must not fire later
   if(leaver?.dcTimer) clearTimeout(leaver.dcTimer);
+  if(leaver?.unoTimer) clearTimeout(leaver.unoTimer);
 
   // a roulette cannot continue without its victim: put the revealed cards aside
   if (room.roulette && room.roulette.victimId === playerId) {
@@ -161,6 +164,7 @@ function removePlayerById(roomCode: string, playerId: string) {
     rooms.delete(roomCode);
     clearTurnTimer(room);
     clearRouletteTimer(room);
+    clearUnoTimers(room);
   } else {
     //if the host left, assign a new host
     if(room.hostId === playerId) {
@@ -179,12 +183,14 @@ function removePlayerById(roomCode: string, playerId: string) {
       else if(stillIn.length === 1) {
         clearTurnTimer(room);
         clearRouletteTimer(room);
+        clearUnoTimers(room);
         room.winnerId = stillIn[0].id;
         sendGameState(room, "game_updated");
       } else {
         //only eliminated players remain: stop timers
         clearTurnTimer(room);
         clearRouletteTimer(room);
+        clearUnoTimers(room);
         sendGameState(room, "game_updated");
       }
     }
@@ -192,9 +198,10 @@ function removePlayerById(roomCode: string, playerId: string) {
 }
 
 // both delays can be shortened from the environment (the tests use small values)
-const TURN_MS = Number(process.env.TURN_MS) || 30000; // PUT 120000 ONCE TESTS PASS
+const TURN_MS = Number(process.env.TURN_MS) || 120000; // PUT 120000 ONCE TESTS PASS
 const ROULETTE_MS = Number(process.env.ROULETTE_MS) || 1000; // pause between two revealed roulette cards
 const RECONNECT_MS = Number(process.env.RECONNECT_MS) || 60000; // hog long a player who lost connection can come back
+const UNO_GRACE_MS = Number(process.env.UNO_GRACE_MS) || 3000;  // time to call UNO after going down to 1 card
 
 function clearTurnTimer(room: Room){
   if(room.turnTimer) clearTimeout(room.turnTimer);
@@ -205,6 +212,52 @@ function clearTurnTimer(room: Room){
 function clearRouletteTimer(room: Room){
   if(room.rouletteTimer) clearTimeout(room.rouletteTimer);
   room.rouletteTimer = null;
+}
+
+function clearUnoTimers(room: Room){
+  for(const p of room.players){
+    if(p.unoTimer) clearTimeout(p.unoTimer);
+    p.unoTimer = null;
+  }
+}
+
+// ---------- UNO CALL + PENALTY ----------
+// A player who has just played down to ONE card must call UNO ("call_uno") within
+// UNO_GRACE_MS. If the grace time ends and they did not call, they draw UNO_PENALTY cards.
+// The penalty never changes whose turn it is (unless it knocks the current player out).
+
+// Called right after a play: starts the grace timer if the player is now exposed.
+function armUnoCheck(room: Room, player: Player){
+  if(player.unoTimer) clearTimeout(player.unoTimer);
+  player.unoTimer = null;
+  if(room.winnerId || player.eliminated || player.hand.length !== 1 || player.unoCalled) return;
+  player.unoTimer = setTimeout(() => applyUnoPenalty(room, player), UNO_GRACE_MS);
+  player.unoTimer.unref?.();  // a pending penalty alone must not keep the process alive
+}
+
+function applyUnoPenalty(room: Room, player: Player){
+  player.unoTimer = null;
+  // everything may have changed during the grace time: re-check before punishing
+  if(!room.players.includes(player) || room.winnerId || player.eliminated) return;
+  if(player.unoCalled || player.hand.length !== 1) return;
+
+  const drawn = giveCards(room, player, UNO_PENALTY);
+  io.to(room.code).emit("uno_penalty", { playerId: player.id, name: player.name, cards: drawn.length });
+
+  checkMercy(room);
+  const stillIn = activePlayers(room);
+  if(stillIn.length === 1){
+    room.winnerId = stillIn[0].id;
+    clearTurnTimer(room);
+    clearRouletteTimer(room);
+    clearUnoTimers(room);
+    return sendGameState(room, "game_updated");
+  }
+  // knocked out by the Mercy rule while it was their turn (skip_everyone): pass the turn on
+  if(player.eliminated && room.currentTurnId === player.id && !room.roulette){
+    return endTurn(room);
+  }
+  sendGameState(room, "game_updated");
 }
 
 function startTurnTimer(room: Room){
@@ -228,6 +281,7 @@ export function endTurn(room: Room, steps = 1){
 // and if the game goes on passes the turn.
 function finishAction(room: Room, steps: number){
   checkMercy(room);
+  resetUnoFlags(room);
 
   // winner = last player standing
   const stillIn = activePlayers(room);
@@ -236,6 +290,7 @@ function finishAction(room: Room, steps: number){
   if (room.winnerId) {
     clearTurnTimer(room);
     clearRouletteTimer(room);
+    clearUnoTimers(room);
     sendGameState(room, "game_updated");
     return;
   }
@@ -446,6 +501,9 @@ io.on("connection", (socket: Socket) => {
     room.setAside = [];
     room.roulette = null;
 
+    clearUnoTimers(room);
+    for(const p of room.players) p.unoCalled = false;
+
     startTurnTimer(room);
 
     // each player receives ONLY their own hand
@@ -464,6 +522,7 @@ io.on("connection", (socket: Socket) => {
 
     clearTurnTimer(room);
     clearRouletteTimer(room);
+    clearUnoTimers(room);
 
     // reset everything that belongs to the finished game (start_game rebuilds the rest)
     room.started = false;
@@ -481,6 +540,7 @@ io.on("connection", (socket: Socket) => {
     for (const p of room.players) {
       p.hand = [];
       p.eliminated = false;
+      p.unoCalled = false;
     }
 
     ack?.({ ok: true });
@@ -522,20 +582,23 @@ io.on("connection", (socket: Socket) => {
       return ack?.({ ok: false, error: check.error });
     }
 
-    // 1) hand -> discard pile
+    // hand -> discard pile
     player.hand = player.hand.filter((c) => c.id !== card.id);
     room.discardPile.push(card);
 
-    // 2) card effect
+    // card effect
     const effect = applyCardEffect(room, player, card, data);
     ack?.({ ok: true });
 
-    // 3) going out = victory
+    // going out = victory
     if(player.hand.length === 0){
       room.winnerId = player.id;
     }
 
-    // 4) roulette needs an extra step, the others just pass the turn
+    // left with one card? they have UNO_GRACE_MS to call UNO
+    armUnoCheck(room, player);
+
+    // roulette needs an extra step, the others just pass the turn
     if(effect.roulette && !room.winnerId){
       checkMercy(room);
       startRoulette(room, player);
@@ -588,6 +651,7 @@ io.on("connection", (socket: Socket) => {
     checkMercy(room);
     const canContinue = !player.eliminated && playableCards(player.hand, room).length > 0;
     if(canContinue){
+      resetUnoFlags(room);
       sendGameState(room, "game_updated");   // same player, now holding a playable card
     } else {
       finishAction(room, 1);                 // knocked out, or nothing left to draw
@@ -607,6 +671,34 @@ io.on("connection", (socket: Socket) => {
 
     ack?.({ ok: true });
     beginRouletteReveal(room, data.color);
+  });
+
+  // client -> server: (no data)
+  // Says UNO. Allowed with exactly 1 card, or with 2 cards on your own turn (call before playing).
+  // The grace timer started after the play is cancelled, so no penalty will come.
+  // ack -> { ok, alreadyCalled?, error? }      broadcast -> "uno_called" { playerId, name }
+  socket.on("call_uno", (_data: unknown, ack?: Function) => {
+    const room = rooms.get(socket.data.roomCode);
+    if(!room || !room.started) return ack?.({ ok: false, error: "No game running" });
+    if(room.winnerId) return ack?.({ ok: false, error: "Game is over" });
+
+    const player = room.players.find((p) => p.id === socket.id);
+    if(!player) return ack?.({ ok: false, error: "Player not found" });
+    if(player.eliminated) return ack?.({ ok: false, error: "You are out of the game" });
+
+    if(!canCallUno(room, player)){
+      return ack?.({ ok: false, error: "You can only call UNO with 1 card (or with 2 cards on your turn)" });
+    }
+
+    if(player.unoCalled) return ack?.({ ok: true, alreadyCalled: true });
+
+    player.unoCalled = true;
+    if(player.unoTimer) clearTimeout(player.unoTimer);
+    player.unoTimer = null;
+
+    ack?.({ ok: true });
+    io.to(room.code).emit("uno_called", { playerId: player.id, name: player.name });
+    sendGameState(room, "game_updated");
   });
 
   // client -> server: { code, token } 
