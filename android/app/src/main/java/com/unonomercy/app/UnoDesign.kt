@@ -1,28 +1,46 @@
 package com.unonomercy.app
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.style.ExperimentalFoundationStyleApi
 import androidx.compose.foundation.style.graphicsLayer
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -31,28 +49,48 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.unonomercy.app.ui.theme.LuckiestGuy
+import com.unonomercy.app.ui.theme.ProtestStrike
 import com.unonomercy.app.ui.theme.UNO_no_mercyTheme
 import com.unonomercy.app.ui.theme.UnoColors
 import kotlin.math.hypot
 
 // 1 "unit" = 1% of the design width. A size is written as  u * 2.7f
 val LocalUnit = compositionLocalOf { 8.dp }
+
+class UnoButtonStyle(
+    val container: Color,
+    val content: Color,
+    val disabledContainer: Color,
+    val disabledContent: Color
+)
+
+object UnoButtonStyles {
+    val Blue = UnoButtonStyle(UnoColors.Blue, Color.White, Color(0xFF8C91A0), Color(0xFFE5DFE2))
+    val Green = UnoButtonStyle(UnoColors.Green, Color.White, Color(0xFF899A88), Color(0xFFE0E5DC))
+    val Yellow = UnoButtonStyle(UnoColors.Yellow, Color(0xFF17120A), Color(0xFFB8A867), Color(0xFF5E5530))
+}
 
 // the same idea for text sizes (text wants "sp", not "dp")
 @Composable
@@ -312,14 +350,206 @@ private fun BlackLabel(
     )
 }
 
+@OptIn(ExperimentalFoundationStyleApi::class)
+@Composable
+fun UnoButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    style: UnoButtonStyle = UnoButtonStyles.Yellow,
+    enabled: Boolean = true,
+    heightU: Float = 6.5f,
+    fontSizeU: Float = 2.7f,
+    @DrawableRes icon: Int? = null
+) {
+    val u = LocalUnit.current
+    val shape = RoundedCornerShape(percent = 50)
+    val contentColor = if (enabled) style.content else style.disabledContent
+
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 1.035f else 1f,
+        label = "uno-button-press"
+    )
+
+    Row(
+        modifier = modifier
+            .height(u * heightU)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .hardShadow(
+                color = if (enabled) Color(0xFF320008) else Color(0xFF4B0920),
+                offsetX = 0.dp,
+                offsetY = if (enabled) u * 0.6f else u * 0.4f,
+                shape = shape
+            )
+            .background(if (enabled) style.container else style.disabledContainer, shape)
+            .border(u * 0.65f, if (enabled) Color(0xFF101010) else Color(0xFF401B24), shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .padding(horizontal = u * 1f),
+        horizontalArrangement = Arrangement.spacedBy(u * 1f, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            Icon(
+                painter = painterResource(icon),
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(u * 2.7f)
+            )
+        }
+        Text(
+            text = text,
+            maxLines = 1,
+            softWrap = false,
+            style = unoTextStyle(ProtestStrike, unitSp(fontSizeU), contentColor)
+        )
+    }
+}
+
+@Composable
+fun UnoTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    fontSizeU: Float = 2.65f,
+    letterSpacingU: Float = 0f,
+    cornerU: Float = 4f,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default
+) {
+    val u = LocalUnit.current
+    val shape = RoundedCornerShape(u * cornerU)
+    var focused by remember { mutableStateOf(false) }
+
+    val textStyle = unoTextStyle(
+        family = FontFamily.Default,
+        size = unitSp(fontSizeU),
+        color = UnoColors.TextDark,
+        letterSpacing = unitSp(letterSpacingU),
+        weight = FontWeight.Bold
+    ).copy(textAlign = TextAlign.Center)
+
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        enabled = enabled,
+        singleLine = true,
+        textStyle = textStyle,
+        cursorBrush = SolidColor(UnoColors.TextDark),
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        modifier = modifier
+            .hardShadow(UnoColors.WineDark, 0.dp, u * 0.45f, shape)
+            .background(if (enabled) UnoColors.Cream else UnoColors.Cream.copy(alpha = 0.6f), shape)
+            // while typing, the outline turns yellow (the wireframe draws a yellow ring)
+            .border(u * 0.65f, if (focused) UnoColors.Yellow else UnoColors.Ink, shape)
+            .onFocusChanged { focused = it.isFocused },
+        decorationBox = { innerTextField ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = u * 2f),
+                contentAlignment = Alignment.Center
+            ) {
+                if (value.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        maxLines = 1,
+                        style = textStyle.copy(color = UnoColors.Placeholder)
+                    )
+                }
+                innerTextField()
+            }
+        }
+    )
+}
+
+// normal body text (helper lines, status messages...) sized in units
+@Composable
+fun UnoText(
+    text: String,
+    sizeU: Float,
+    modifier: Modifier = Modifier,
+    color: Color = Color.White,
+    weight: FontWeight = FontWeight.SemiBold,
+    textAlign: TextAlign = TextAlign.Center,
+    letterSpacingU: Float = 0f,
+    maxLines: Int = Int.MAX_VALUE
+) {
+    Text(
+        text = text,
+        modifier = modifier,
+        color = color,
+        fontSize = unitSp(sizeU),
+        fontWeight = weight,
+        textAlign = textAlign,
+        letterSpacing = unitSp(letterSpacingU),
+        lineHeight = unitSp(sizeU * 1.15f),
+        maxLines = maxLines
+    )
+}
+
+@Composable
+fun UnoHeading(
+    text: String,
+    sizeU: Float,
+    modifier: Modifier = Modifier
+) {
+    val u = LocalUnit.current
+    val outlinePx = with(LocalDensity.current) { (u * 1.3f).toPx() }
+    val size = unitSp(sizeU)
+    val spacing = unitSp(0.28f)
+
+    Box(modifier) {
+        // 1) black text painted as an OUTLINE (Stroke)
+        Text(
+            text = text,
+            maxLines = 1,
+            softWrap = false,
+            style = unoTextStyle(ProtestStrike, size, Color(0xFF080808), spacing).copy(
+                drawStyle = Stroke(width = outlinePx, join = StrokeJoin.Round)
+            )
+        )
+        // 2) white text on top
+        Text(
+            text = text,
+            maxLines = 1,
+            softWrap = false,
+            style = unoTextStyle(ProtestStrike, size, Color.White, spacing)
+        )
+    }
+}
+
 // preview to reuse for every check
 @Preview(showBackground = true, widthDp = 851, heightDp = 393)
 @Composable
 fun UnoDesignPreview() {
     UNO_no_mercyTheme {
         UnoScreen {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                UnoBrand()
+            var text by remember { mutableStateOf("") }
+            Column(
+                Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                UnoTextField(
+                    value = text,
+                    onValueChange = { text = it.uppercase() },
+                    placeholder = "ENTER YOUR NAME",
+                    modifier = Modifier.width(400.dp).height(50.dp)
+                )
             }
         }
     }
