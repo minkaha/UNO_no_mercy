@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The "UNO" letters of the wireframe, copied from its SVG. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="334dp"
+    android:height="128dp"
+    android:viewportWidth="334"
+    android:viewportHeight="128">
+
+    <!-- hard shadow: the same letters, dark, moved right and down -->
+    <group
+        android:translateX="3"
+        android:translateY="5.6">
+        <path
+            android:fillColor="#37000A" android:strokeColor="#37000A" android:strokeWidth="8" android:strokeLineJoin="round"
+            android:pathData="M10 10 L42 8 L42 69 Q42 91 55 91 Q68 91 68 69 L68 9 L99 11 L98 73 Q98 116 55 116 Q12 116 11 74 Z" />
+        <group android:translateX="-11">
+            <path
+                android:fillColor="#37000A" android:strokeColor="#37000A" android:strokeWidth="8" android:strokeLineJoin="round"
+                android:pathData="M116 10 L145 9 L177 63 L176 9 L207 10 L206 114 L177 114 L146 61 L147 114 L116 113 Z" />
+        </group>
+        <group android:translateX="-18">
+            <path
+                android:fillColor="#37000A" android:strokeColor="#37000A" android:strokeWidth="8" android:strokeLineJoin="round"
+                android:fillType="evenOdd"
+                android:pathData="M267 7 C299 7 316 28 316 61 C316 97 299 117 268 117 C237 117 220 96 220 62 C220 28 236 8 267 7 Z M268 36 C256 36 251 46 251 62 C251 79 256 88 268 88 C280 88 285 78 285 62 C285 46 279 36 268 36 Z" />
+        </group>
+    </group>
+
+    <!-- the letters: yellow with a thick black outline -->
+        <path
+            android:fillColor="#FFD33B" android:strokeColor="#080808" android:strokeWidth="8" android:strokeLineJoin="round"
+            android:pathData="M10 10 L42 8 L42 69 Q42 91 55 91 Q68 91 68 69 L68 9 L99 11 L98 73 Q98 116 55 116 Q12 116 11 74 Z" />
+        <group android:translateX="-11">
+            <path
+                android:fillColor="#FFD33B" android:strokeColor="#080808" android:strokeWidth="8" android:strokeLineJoin="round"
+                android:pathData="M116 10 L145 9 L177 63 L176 9 L207 10 L206 114 L177 114 L146 61 L147 114 L116 113 Z" />
+        </group>
+        <group android:translateX="-18">
+            <path
+                android:fillColor="#FFD33B" android:strokeColor="#080808" android:strokeWidth="8" android:strokeLineJoin="round"
+                android:fillType="evenOdd"
+                android:pathData="M267 7 C299 7 316 28 316 61 C316 97 299 117 268 117 C237 117 220 96 220 62 C220 28 236 8 267 7 Z M268 36 C256 36 251 46 251 62 C251 79 256 88 268 88 C280 88 285 78 285 62 C285 46 279 36 268 36 Z" />
+        </group>
+</vector>
