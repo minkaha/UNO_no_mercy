@@ -2,9 +2,17 @@ package com.unonomercy.app.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.unonomercy.app.R
+
+// The two display fonts of the wireframe (files in res/font).
+// Luckiest Guy: "SHOW 'EM" and "NO MERCY".   Protest Strike: buttons and headings.
+val LuckiestGuy = FontFamily(Font(R.font.luckiest_guy))
+val ProtestStrike = FontFamily(Font(R.font.protest_strike))
+
 
 // Set of Material typography styles to start with
 val Typography = Typography(

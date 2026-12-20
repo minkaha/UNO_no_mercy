@@ -1,57 +1,42 @@
 package com.unonomercy.app.ui.theme
 
-import android.app.Activity
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80
-)
-
-private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
-
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
-    onPrimary = Color.White,
+// The game has ONE look: no light/dark mode and no dynamic colors.
+// The Material components we have not restyled yet take their colors from here,
+// so they stay readable on the crimson background.
+private val UnoColorScheme = darkColorScheme(
+    primary = UnoColors.Yellow,
+    onPrimary = Color(0xFF17120A),
+    secondary = UnoColors.Blue,
     onSecondary = Color.White,
+    tertiary = UnoColors.Green,
     onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
+
+    background = UnoColors.Crimson,
+    onBackground = Color.White,
+    surface = UnoColors.CrimsonLight,
+    onSurface = Color.White,
+    surfaceVariant = UnoColors.Wine,
+    onSurfaceVariant = UnoColors.SoftWhite,
+    outline = Color(0xFFFFB9B3),
+
+    // errors are yellow and bold in the wireframe: red would be unreadable on crimson
+    error = UnoColors.Yellow,
+    onError = Color(0xFF17120A),
+    errorContainer = Color(0xFF3A000B),
+    onErrorContainer = Color.White
 )
 
 @Composable
 fun UNO_no_mercyTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
-
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = UnoColorScheme,
         typography = Typography,
         content = content
     )
