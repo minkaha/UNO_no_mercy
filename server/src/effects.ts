@@ -99,3 +99,42 @@ export function applyCardEffect(
       return { steps: 1 };                                // plain number cards
   }
 }
+
+// Applies the effect of SEVERAL cards played together (same value, already moved from the hand
+// to the discard pile, in the order they were thrown: the LAST one is the top card).
+// Like applyCardEffect, it only changes the room state and returns how far the turn moves.
+//   - skip / reverse / draw cards / 0 / wild +6 and +10: the effect is repeated once per card
+//   - 7: the hands are swapped only ONCE, no matter how many 7s were thrown
+//   - skip_everyone: the player plays again, no matter how many were thrown
+//   - discard_all: works once (the first card already removes every card of that color)
+export function applyCardsEffect(
+  room: Room,
+  player: Player,
+  cards: Card[],
+  opts: PlayOptions = {}
+): EffectResult {
+  const last = cards[cards.length - 1];
+  if (cards.length === 1) return applyCardEffect(room, player, last, opts);
+
+  const activeCount = activePlayers(room).length;
+
+  // 7: one single swap. Using the LAST card also makes the active color follow the top card.
+  if (last.value === "7") return applyCardEffect(room, player, last, opts);
+
+  // skip_everyone: always a full circle
+  if (last.value === "skip_everyone") {
+    for (const c of cards) applyCardEffect(room, player, c, opts);
+    return { steps: activeCount };
+  }
+
+  // everything else: apply each card, one after the other
+  let extraSteps = 0;                                   // steps beyond the normal 1
+  for (const c of cards) {
+    const result = applyCardEffect(room, player, c, opts);
+    extraSteps += result.steps - 1;
+  }
+
+  // you can skip at most everybody else: more than a full circle would punish the player
+  // who threw the cards (with 2 players, two skips would hand the turn to the opponent)
+  return { steps: Math.min(1 + extraSteps, activeCount) };
+}

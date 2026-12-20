@@ -88,3 +88,40 @@ export function validatePlay(
 
   return { ok: true };
 }
+
+// Cards that can only be thrown ONE at a time
+const SINGLE_ONLY = ["wild_color_roulette", "wild_reverse_draw4"];
+
+// Full validation of a play with SEVERAL cards (same idea as validatePlay, same order of checks).
+// The cards must be listed in the order they are thrown: the FIRST one has to be legal on the
+// current top card, the others only need the same value; the LAST one will be the new top card.
+export function validatePlayMany(
+  cards: Card[],
+  room: Room,
+  playerId: string,
+  opts: PlayOptions = {}
+): PlayCheck {
+  if (cards.length === 0) return { ok: false, error: "You must choose at least one card" };
+
+  // the same card cannot be sent twice in the same play
+  if (new Set(cards.map((c) => c.id)).size !== cards.length) {
+    return { ok: false, error: "You can't play the same card twice" };
+  }
+
+  // the first card gets the normal checks (roulette running? legal on the top card? color? target?)
+  const first = validatePlay(cards[0], room, playerId, opts);
+  if (!first.ok || cards.length === 1) return first;
+
+  // multi-play
+  if (cards.some((c) => c.value !== cards[0].value)) {
+    return { ok: false, error: "All the cards must have the same value" };
+  }
+  if (SINGLE_ONLY.includes(cards[0].value)) {
+    return { ok: false, error: "That card can only be played one at a time" };
+  }
+  if (cards[0].value === "discard_all" && cards.some((c) => c.color !== cards[0].color)) {
+    return { ok: false, error: "Discard All cards must all have the same color" };
+  }
+
+  return { ok: true };
+}

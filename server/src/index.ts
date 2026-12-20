@@ -5,8 +5,8 @@ import {
   Room, activePlayers, advanceTurn, checkMercy, drawOne, giveCards, MERCY_LIMIT,
   UNO_PENALTY, canCallUno, resetUnoFlags,
 } from "./room";
-import { PLAYABLE_COLORS, PlayOptions, canPlayCard, playableCards, validatePlay } from "./rules";
-import { applyCardEffect } from "./effects";
+import { PLAYABLE_COLORS, PlayOptions, canPlayCard, playableCards, validatePlay, validatePlayMany } from "./rules";
+import { applyCardEffect, applyCardsEffect } from "./effects";
 import { randomUUID } from "crypto";
 
 // the tests import advanceTurn from here
@@ -599,6 +599,62 @@ io.on("connection", (socket: Socket) => {
     armUnoCheck(room, player);
 
     // roulette needs an extra step, the others just pass the turn
+    if(effect.roulette && !room.winnerId){
+      checkMercy(room);
+      startRoulette(room, player);
+    } else {
+      finishAction(room, effect.steps);
+    }
+  });
+
+  // client -> server: { cardIds: string[], chosenColor?, targetId? }
+  // Plays SEVERAL cards of the same value in one go (see validatePlayMany for the rules).
+  // The ids must be in the order the cards are thrown: the first one has to be legal on the top
+  // card and the LAST one becomes the new top card. chosenColor / targetId work as in play_card.
+  // ack -> { ok, error? }
+  socket.on("play_cards", (data: { cardIds: string[] } & PlayOptions, ack?: Function) => {
+    const room = rooms.get(socket.data.roomCode);
+
+    if(!room || !room.started) return ack?.({ ok: false, error: "No game running" });
+    if(room.winnerId) return ack?.({ ok: false, error: "Game is over" });
+    if(room.currentTurnId !== socket.id) return ack?.({ ok: false, error: "Not your turn" });
+
+    const player = room.players.find((p) => p.id === socket.id);
+    if(!player) return ack?.({ ok: false, error: "Player not found" });
+
+    // the client could send anything: it must be a list of ids
+    const ids = data?.cardIds;
+    if(!Array.isArray(ids) || ids.length === 0 || ids.some((id) => typeof id !== "string")){
+      return ack?.({ ok: false, error: "You must choose at least one card" });
+    }
+
+    // every id must be a card of THIS player's hand (we keep the order of the ids)
+    const cards: Card[] = [];
+    for(const id of ids){
+      const found = player.hand.find((c) => c.id === id);
+      if(!found) return ack?.({ ok: false, error: "You don't have that card" });
+      cards.push(found);
+    }
+
+    const check = validatePlayMany(cards, room, socket.id, data);
+    if(!check.ok) return ack?.({ ok: false, error: check.error });
+
+    // 1) hand -> discard pile, in the order they were thrown (the last one ends up on top)
+    const thrown = new Set(ids);
+    player.hand = player.hand.filter((c) => !thrown.has(c.id));
+    room.discardPile.push(...cards);
+
+    // 2) effects of all the cards together
+    const effect = applyCardsEffect(room, player, cards, data);
+    ack?.({ ok: true });
+
+    // 3) going out = victory
+    if(player.hand.length === 0) room.winnerId = player.id;
+
+    // 4) left with one card? they have UNO_GRACE_MS to call UNO
+    armUnoCheck(room, player);
+
+    // 5) the turn moves ONCE (a roulette can only come from a single card)
     if(effect.roulette && !room.winnerId){
       checkMercy(room);
       startRoulette(room, player);

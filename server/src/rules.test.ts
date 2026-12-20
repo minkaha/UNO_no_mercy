@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canPlayCard, validatePlay, playableCards } from "./rules";
+import { canPlayCard, validatePlay, validatePlayMany, playableCards } from "./rules";
 import { card, makeRoom } from "./testUtils";
 
 // ---------- no penalty pending ----------
@@ -110,4 +110,60 @@ test("stacking: a higher colored draw card needs the same color as the top card"
   assert.equal(canPlayCard(card("blue", "draw4"), room), true);
   assert.equal(canPlayCard(card("red", "draw2"), room), true);
   assert.equal(canPlayCard(card("wild", "wild_draw6"), room), true);
+});
+
+// ---------- playing several cards ----------
+
+test("validatePlayMany: one card behaves exactly like validatePlay", () => {
+  const room = makeRoom([[], []], card("red", "5"));
+  assert.equal(validatePlayMany([card("red", "9")], room, "p0").ok, true);
+  assert.equal(validatePlayMany([card("blue", "9")], room, "p0").ok, false);
+  assert.equal(validatePlayMany([], room, "p0").ok, false);
+});
+
+test("validatePlayMany: same value is required, the first card must be legal, the rest only match it", () => {
+  const room = makeRoom([[], []], card("red", "5"));
+  // different colors, same value: fine as long as the FIRST is legal on the top card
+  assert.equal(validatePlayMany([card("red", "3"), card("blue", "3"), card("green", "3")], room, "p0").ok, true);
+  assert.equal(validatePlayMany([card("blue", "3"), card("red", "3")], room, "p0").ok, false);   // first not legal
+  assert.equal(validatePlayMany([card("red", "3"), card("red", "4")], room, "p0").ok, false);    // different value
+});
+
+test("validatePlayMany: the same card id twice is rejected", () => {
+  const room = makeRoom([[], []], card("red", "5"));
+  const a = card("red", "3");
+  assert.equal(validatePlayMany([a, a], room, "p0").ok, false);
+});
+
+test("validatePlayMany: roulette and wild reverse draw 4 only one at a time", () => {
+  const room = makeRoom([[], []], card("red", "5"));
+  const rou = [card("wild", "wild_color_roulette"), card("wild", "wild_color_roulette")];
+  const wrd = [card("wild", "wild_reverse_draw4"), card("wild", "wild_reverse_draw4")];
+  assert.equal(validatePlayMany(rou, room, "p0").ok, false);
+  assert.equal(validatePlayMany(wrd, room, "p0", { chosenColor: "blue" }).ok, false);
+  assert.equal(validatePlayMany([rou[0]], room, "p0").ok, true);   // a single one is fine
+});
+
+test("validatePlayMany: discard_all needs the same color, wild +6 needs a chosen color", () => {
+  const room = makeRoom([[], []], card("red", "5"));
+  assert.equal(validatePlayMany([card("red", "discard_all"), card("red", "discard_all")], room, "p0").ok, true);
+  // the 2nd one is a different color: same value alone is not enough
+  assert.equal(validatePlayMany([card("red", "discard_all"), card("blue", "discard_all")], room, "p0").ok, false);
+
+  const w = [card("wild", "wild_draw6"), card("wild", "wild_draw6")];
+  assert.equal(validatePlayMany(w, room, "p0").ok, false);                          // no color
+  assert.equal(validatePlayMany(w, room, "p0", { chosenColor: "green" }).ok, true);
+});
+
+test("validatePlayMany: several 7s need ONE valid target", () => {
+  const room = makeRoom([[], []], card("red", "5"));
+  const sevens = [card("red", "7"), card("blue", "7")];
+  assert.equal(validatePlayMany(sevens, room, "p0").ok, false);                     // no target
+  assert.equal(validatePlayMany(sevens, room, "p0", { targetId: "p1" }).ok, true);
+});
+
+test("validatePlayMany: with a pending penalty the stack must be valid and made of the same draw card", () => {
+  const room = makeRoom([[], []], card("red", "draw2"), { pendingDraw: 2, pendingType: "normal" });
+  assert.equal(validatePlayMany([card("blue", "draw2"), card("green", "draw2")], room, "p0").ok, true);
+  assert.equal(validatePlayMany([card("red", "5"), card("blue", "5")], room, "p0").ok, false);   // not a draw card
 });
