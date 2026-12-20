@@ -3,6 +3,9 @@ import { Card, Color, Player, shuffle } from "./deck";
 // Mercy rule: a player holding this many cards (or more) is knocked out.
 export const MERCY_LIMIT = 25;
 
+// UNO rule: if you're left with ONE card you must call UNO
+export const UNO_PENALTY = 2;
+
 // Why is there a pending draw penalty?
 //   "normal" -> colored +2/+4, wild +6/+10 (they can be stacked with other draw cards)
 //   "wrd4"   -> wild reverse draw 4 (can ONLY be answered with another wild reverse draw 4)
@@ -105,4 +108,24 @@ export function checkMercy(room: Room): Player[] {
     }
   }
   return out;
+}
+
+// Can this player call UNO right now?
+//   - with exactly 1 card (the normal case: they just played their second-to-last card)
+//   - with exactly 2 cards on their own turn (calling "in advance", right before playing)
+export function canCallUno(
+  room: Pick<Room, "currentTurnId" | "roulette" | "winnerId">,
+  player: Player
+): boolean {
+  if (player.eliminated || room.winnerId) return false;
+  if (player.hand.length === 1) return true;
+  return player.hand.length === 2 && room.currentTurnId === player.id && !room.roulette;
+}
+
+// The UNO flag only makes sense for hands of 1-2 cards: when a player grows
+// back to 3+ cards (penalty, draw...) they will have to call UNO again next time.
+export function resetUnoFlags(room: Pick<Room, "players">) {
+  for (const p of room.players) {
+    if (p.hand.length >= 3) p.unoCalled = false;
+  }
 }
