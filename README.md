@@ -109,6 +109,5 @@ The Android app has no meaningful automated tests yet.
 - The lobby has no **Ready** button, so with the default server settings a game cannot start.
 - There is no **UNO** button: app players always get the penalty.
 - Playing several cards at once is not available in the app.
-- Some file names in `res/drawable-nodpi` are not valid Android resource names.
 
 See the installation manual for temporary workarounds.
