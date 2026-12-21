@@ -23,8 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.style.ExperimentalFoundationStyleApi
-import androidx.compose.foundation.style.graphicsLayer
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -220,7 +219,6 @@ private fun BoxWithConstraintsScope.CornerCards() {
     )
 }
 
-@OptIn(ExperimentalFoundationStyleApi::class)
 @Composable
 private fun CornerCard(
     @DrawableRes image: Int,
@@ -290,7 +288,6 @@ private fun unoTextStyle(
     platformStyle = PlatformTextStyle(includeFontPadding = false)
 )
 
-@OptIn(ExperimentalFoundationStyleApi::class)
 @Composable
 fun UnoBrand(modifier: Modifier = Modifier) {
     val u = LocalUnit.current
@@ -351,7 +348,6 @@ private fun BlackLabel(
     )
 }
 
-@OptIn(ExperimentalFoundationStyleApi::class)
 @Composable
 fun UnoButton(
     text: String,

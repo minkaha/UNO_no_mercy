@@ -33,7 +33,9 @@ export type Player = {
   dcTimer?: NodeJS.Timeout | null; // timer that removes player is they never come back
   unoCalled?: boolean;    // true once the player has said UNO (stays true while they hold 1-2 cards)
   unoTimer?: NodeJS.Timeout | null; // grace timer: if it fires and UNO was not called -> penalty
+  ready?: boolean; // true once the player has clicked "ready" to start the game
 };
+
 
 // ---------- BUILDING THE DECK ----------
 

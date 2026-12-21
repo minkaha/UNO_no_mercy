@@ -35,8 +35,12 @@ function broadcastRoom(room: Room) {
   io.to(room.code).emit("room_updated", {
     code: room.code,
     hostId: room.hostId,
-    // only id and name: NEVER send the hands to everyone!
-    players: room.players.map((p) => ({ id: p.id, name: p.name })),
+    // only id and name: NEVER send the hands to everyone
+    players: room.players.map((p) => ({ 
+      id: p.id, 
+      name: p.name,
+      ready: p.id === room.hostId || !!p.ready, // host is always ready
+    })),
   });
 }
 
@@ -474,12 +478,38 @@ io.on("connection", (socket: Socket) => {
     broadcastRoom(room);
   });
 
+  // client -> server: { ready: true | false }. A guest says "I'm ready" (or changes their mind).
+  // Only in the lobby. The host is always ready, so for the host it does nothing.
+  // ack -> { ok, error? }      everybody gets a new "room_updated"
+  socket.on("set_ready", (data: { ready?: boolean }, ack?: Function) => {
+    const room = rooms.get(socket.data.roomCode);
+    if (!room) return ack?.({ ok: false, error: "Not in a room" });
+    if (room.started) return ack?.({ ok: false, error: "The game already started" });
+
+    const player = room.players.find((p) => p.id === socket.id);
+    if (!player) return ack?.({ ok: false, error: "Not in a room" });
+
+    if (room.hostId !== socket.id) {
+      player.ready = data?.ready !== false;   // anything except an explicit false means "ready"
+    }
+    ack?.({ ok: true });
+    broadcastRoom(room);
+  });
+
   // client -> server: (no data). Only the host can start.
   socket.on("start_game", (_data: unknown, ack?: Function) => {
     const room = rooms.get(socket.data.roomCode);
     if (!room) return ack?.({ ok: false, error: "Not in a room" });
     if (room.hostId !== socket.id) return ack?.({ ok: false, error: "Only the host can start" });
     if (room.players.length < MIN_PLAYERS) return ack?.({ ok: false, error: "Need at least 2 players" });
+    
+    // every guest must have pressed "I'M READY" (REQUIRE_READY=0 turns this rule off, for old tests)
+    if (process.env.REQUIRE_READY !== "0") {
+      const notReady = room.players.filter((p) => p.id !== room.hostId && !p.ready);
+      if (notReady.length > 0) {
+        return ack?.({ ok: false, error: "Waiting for " + notReady.length + " player" + (notReady.length === 1 ? "" : "s") + " to be ready" });
+      }
+    }
 
     // prevent the game from starting twice 
     if(room.started) return ack?.({ ok: false, error: "Game already started" });
@@ -541,6 +571,7 @@ io.on("connection", (socket: Socket) => {
       p.hand = [];
       p.eliminated = false;
       p.unoCalled = false;
+      p.ready = false;
     }
 
     ack?.({ ok: true });
