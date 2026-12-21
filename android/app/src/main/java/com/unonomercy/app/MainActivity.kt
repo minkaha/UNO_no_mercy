@@ -238,6 +238,10 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
 
+                                    setReady = { ready, onResult ->
+                                        socketManager.setReady(ready, onResult)
+                                    },
+
                                     playCard = { cardId, onResult, chosenColor, targetId ->
                                         socketManager.playCard(
                                             cardId = cardId,

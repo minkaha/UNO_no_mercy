@@ -23,6 +23,7 @@ fun UnoApp(
     //the function takes a callback that could possibly receive an error message
     leaveRoom: ((String?)-> Unit) -> Unit,
     startGame: ((String?) -> Unit) -> Unit,
+    setReady: (Boolean, (String?) -> Unit) -> Unit,
 
     playCard:(String, (String?) -> Unit, String?, String?) -> Unit,
     chooseRouletteColor: (String, (String?) -> Unit) -> Unit,
@@ -100,6 +101,19 @@ fun UnoApp(
                 goHome()
             } else {
                 error = leaveError
+            }
+        }
+    }
+
+    // a guest presses "I'M READY" (or takes it back): the server answers with a new room_updated
+    fun requestReady(ready: Boolean) {
+        if(leaving || starting) return
+
+        error = null
+
+        setReady(ready) { readyError ->
+            if(readyError != null) {
+                error = readyError
             }
         }
     }

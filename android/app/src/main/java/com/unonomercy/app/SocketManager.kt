@@ -33,7 +33,8 @@ fun normalizeServerUrl(input: String): String? {
 // to distinguish players with same name
 data class LobbyPlayer(
     val id: String,
-    val name: String
+    val name: String,
+    val ready: Boolean = false
 )
 
 data class RoomState(
@@ -288,7 +289,8 @@ class SocketManager(
                 players.add(
                     LobbyPlayer(
                         id = player.getString("id"),
-                        name = player.getString("name")
+                        name = player.getString("name"),
+                        ready = player.optBoolean("ready", false)
                     )
                 )
             }
@@ -351,6 +353,18 @@ class SocketManager(
                 onResult(reply.optString("error", "Could not leave room"))
             }
         }
+    }
+
+    // a guest says "I'm ready" (true) or changes their mind (false)
+    fun setReady(
+        ready: Boolean,
+        onResult: (String?) -> Unit
+    ) {
+        requestGameAction(
+            "set_ready",
+            JSONObject().put("ready", ready),
+            onResult
+        )
     }
 
     // the host sends a request to the server to start the game
