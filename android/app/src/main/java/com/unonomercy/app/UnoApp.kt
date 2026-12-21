@@ -1,6 +1,8 @@
 package com.unonomercy.app
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -126,6 +128,8 @@ fun UnoApp(
 
         if(currentRoom.players.size < 2) return
 
+        if(currentRoom.players.any { it.id != currentRoom.hostId && !it.ready }) return
+
         starting = true
         error = null
 
@@ -222,146 +226,143 @@ fun UnoApp(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
+
+        if (room == null) {
+            HomeScreen(
+                modifier = modifier,
+                creating = creating,
+                createError = createRoomError,
+                joinError = joinRoomError,
+
+                // When the server confirms that the room was created,
+                // we store its code in acceptedCode.
+                // Once we receive the corresponding room information,
+                // Compose automatically displays the LobbyScreen.
+
+                onCreateRoom = { name ->
+                    if (!creating) {
+                        // Clear previous Home Screen errors
+                        createRoomError = null
+                        joinRoomError = null
+                        creating = true
+                        attempt++
+
+                        val thisAttempt = attempt
+
+                        createRoom(name) { codeFromServer, createError ->
+                            if (attempt == thisAttempt) {
+                                if (codeFromServer != null) {
+                                    acceptedCode = codeFromServer
+                                } else {
+                                    goHome()
+                                    createRoomError = createError ?: "Could not create room"
+                                }
+                            }
+                        }
+                    }
+                },
+
+                onJoinRoom = { name, code ->
+                    if (!creating) {
+                        // Clear previous Home Screen errors
+                        createRoomError = null
+                        joinRoomError = null
+
+                        creating = true
+                        attempt++
+
+                        val thisAttempt = attempt
+
+                        joinRoom(name, code) { joinedCode, joinError ->
+                            if (attempt == thisAttempt) {
+                                if (joinedCode != null) {
+                                    acceptedCode = joinedCode
+                                } else {
+                                    goHome()
+                                    joinRoomError = joinError ?: "Could not join room"
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        } else if (game != null && game.winnerId != null && showGameOver) {
+            GameOverScreen(
+                modifier = modifier,
+                game = game,
+                myPlayerId = myPlayerId,
+                isHost = myPlayerId == room.hostId,
+                playingAgain = playingAgain,
+                leaving = leaving,
+                reconnecting = reconnecting,
+                error = error,
+                onPlayAgain = { requestPlayAgain() },
+                onLeave = { requestLeave() }
+            )
+        } else if (game != null) {
+            GameScreen(
+                modifier = modifier,
+                game = game,
+                myPlayerId = myPlayerId,
+                leaving = leaving,
+                acting = acting,
+                error = error,
+                actionsConnected = !reconnecting,
+                onBack = { confirmingLeave = true },
+                onPlayCard = { cardId, chosenColor, targetId ->
+                    requestGameAction { onResult ->
+                        playCard(
+                            cardId,
+                            onResult,
+                            chosenColor,
+                            targetId
+                        )
+                    }
+                },
+                onChooseRouletteColor = { color ->
+                    requestGameAction { onResult ->
+                        chooseRouletteColor(color, onResult)
+                    }
+                },
+                onDrawCard = {
+                    requestGameAction { onResult ->
+                        drawCard(onResult)
+                    }
+                }
+            )
+        } else {
+
+            LobbyScreen(
+                modifier = modifier,
+                roomCode = room.code,
+                players = room.players,
+                hostId = room.hostId,
+                isHost = myPlayerId == room.hostId,
+                myPlayerId = myPlayerId,
+                connected = !reconnecting,
+
+                leaving = leaving,
+                starting = starting,
+                error = error,
+
+                onBack = { confirmingLeave = true },
+                onStartGame = { requestStart() },
+                onReady = { requestReady(true) }
+            )
+        }
+    }
+    // drawn last = drawn on top of whichever screen is showing
     if (confirmingLeave && room != null) {
-        AlertDialog(
-            onDismissRequest = { confirmingLeave = false },
-            title = { Text("Leave the room?") },
-            text = { Text("Do you want to leave the room?") },
-            confirmButton = {
-                TextButton(
-                    enabled = !leaving && !starting && !acting,
-                    onClick = {
-                        confirmingLeave = false
-                        requestLeave()
-                    }
-                ) { Text("Leave") }
+        UnoConfirmDialog(
+            title = "LEAVE ROOM?",
+            message = "Do you really want to leave the room?",
+            confirmEnabled = !leaving && !starting && !acting,
+            onConfirm = {
+                confirmingLeave = false
+                requestLeave()
             },
-            dismissButton = {
-                TextButton(onClick = { confirmingLeave = false }) {
-                    Text("Stay in the room")
-                }
-            }
+            onDismiss = { confirmingLeave = false }
         )
-    }
-
-    if(room == null) {
-        HomeScreen(
-            modifier = modifier,
-            creating = creating,
-            createError = createRoomError,
-            joinError = joinRoomError,
-
-            // When the server confirms that the room was created,
-            // we store its code in acceptedCode.
-            // Once we receive the corresponding room information,
-            // Compose automatically displays the LobbyScreen.
-
-            onCreateRoom = { name ->
-                if (!creating) {
-                    // Clear previous Home Screen errors
-                    createRoomError = null
-                    joinRoomError = null
-                    creating = true
-                    attempt++
-
-                    val thisAttempt = attempt
-
-                    createRoom(name) { codeFromServer, createError ->
-                        if (attempt == thisAttempt) {
-                            if(codeFromServer != null) {
-                                acceptedCode = codeFromServer
-                            } else {
-                                goHome()
-                                createRoomError = createError ?: "Could not create room"
-                            }
-                        }
-                    }
-                }
-            },
-
-            onJoinRoom = { name, code ->
-                if (!creating) {
-                    // Clear previous Home Screen errors
-                    createRoomError = null
-                    joinRoomError = null
-
-                    creating = true
-                    attempt++
-
-                    val thisAttempt = attempt
-
-                    joinRoom(name, code) { joinedCode, joinError ->
-                        if (attempt == thisAttempt) {
-                            if (joinedCode != null) {
-                                acceptedCode = joinedCode
-                            } else {
-                                goHome()
-                                joinRoomError = joinError ?: "Could not join room"
-                            }
-                        }
-                    }
-                }
-            }
-        )
-    } else if (game != null && game.winnerId != null && showGameOver) {
-        GameOverScreen(
-            modifier = modifier,
-            game = game,
-            myPlayerId = myPlayerId,
-            isHost = myPlayerId == room.hostId,
-            playingAgain = playingAgain,
-            leaving = leaving,
-            reconnecting = reconnecting,
-            error = error,
-            onPlayAgain = { requestPlayAgain() },
-            onLeave = { requestLeave() }
-        )
-    } else if (game != null) {
-        GameScreen(
-            modifier = modifier,
-            game = game,
-            myPlayerId = myPlayerId,
-            leaving = leaving,
-            acting = acting,
-            error = error,
-            actionsConnected = !reconnecting,
-            onBack = {confirmingLeave = true},
-            onPlayCard = {cardId, chosenColor, targetId ->
-                requestGameAction { onResult ->
-                    playCard(
-                        cardId,
-                        onResult,
-                        chosenColor,
-                        targetId
-                    )
-                }
-            },
-            onChooseRouletteColor = { color ->
-                requestGameAction { onResult ->
-                    chooseRouletteColor(color, onResult)
-                }
-            },
-            onDrawCard = {
-                requestGameAction { onResult ->
-                    drawCard(onResult)
-                }
-            }
-        )
-    } else {
-
-        LobbyScreen(
-            modifier = modifier,
-            roomCode = room.code,
-            players = room.players,
-            hostId = room.hostId,
-            isHost = myPlayerId == room.hostId,
-
-            leaving = leaving,
-            starting = starting,
-            error = error,
-
-            onBack = {confirmingLeave = true},
-            onStartGame = {requestStart()}
-        )
-    }
+    
 }

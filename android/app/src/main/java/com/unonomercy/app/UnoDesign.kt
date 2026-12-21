@@ -1,5 +1,6 @@
 package com.unonomercy.app
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
@@ -17,7 +18,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -97,6 +100,11 @@ object UnoButtonStyles {
 fun unitSp(units: Float): TextUnit =
     with(LocalDensity.current) { (LocalUnit.current * units).toSp() }
 
+// the size of 1 unit for a given space (used by UnoScreen and by the dialogs)
+fun unoUnit(maxWidth: Dp, maxHeight: Dp): Dp =
+    minOf(maxWidth, maxHeight * (19.5f / 9f)) / 100f
+
+
 //A CompositionLocal is a value that any composable below can read without it being passed as a parameter.
 // UnoScreen will set the unit once, and every button, label and field underneath asks for it with LocalUnit.current
 
@@ -117,7 +125,7 @@ fun UnoScreen(
         // we size everything from the height instead, so nothing is ever cut off.
         val designWidth = minOf(maxWidth, maxHeight * (19.5f / 9f))
 
-        CompositionLocalProvider(LocalUnit provides designWidth / 100f) {
+        CompositionLocalProvider(LocalUnit provides unoUnit(maxWidth, maxHeight)) {
             Backdrop()
             if(showCards) {
                 CornerCards()
@@ -268,7 +276,7 @@ fun Modifier.hardShadow(
 
 // The display fonts have a lot of empty space above and below the letters.
 // LineHeightStyle(trim = Both) removes it, so boxes hug the text like in the wireframe.
-private fun unoTextStyle(
+public fun unoTextStyle(
     family: androidx.compose.ui.text.font.FontFamily,
     size: TextUnit,
     color: Color,
@@ -357,7 +365,8 @@ fun UnoButton(
     enabled: Boolean = true,
     heightU: Float = 6.5f,
     fontSizeU: Float = 2.7f,
-    @DrawableRes icon: Int? = null
+    @DrawableRes icon: Int? = null,
+    darkShadow: Boolean = false // true on light panel -> black shadow, black outline
 ) {
     val u = LocalUnit.current
     val shape = RoundedCornerShape(percent = 50)
@@ -378,9 +387,16 @@ fun UnoButton(
                 scaleY = scale
             }
             .hardShadow(
-                color = if (enabled) Color(0xFF320008) else Color(0xFF4B0920),
-                offsetX = 0.dp,
-                offsetY = if (enabled) u * 0.6f else u * 0.4f,
+                color = when {
+                    darkShadow && enabled -> Color(0xFF111111)
+                    darkShadow -> Color(0xFF554716)
+                    enabled -> Color(0xFF320008)
+                    else -> Color(0xFF4B0920)
+                },
+                offsetX = if (!darkShadow) 0.dp else if (enabled) u * 0.4f else u * 0.3f,
+                offsetY = if (darkShadow && enabled) u * 0.5f
+                    else if (enabled) u * 0.6f
+                    else u * 0.4f,
                 shape = shape
             )
             .background(if (enabled) style.container else style.disabledContainer, shape)
@@ -591,6 +607,79 @@ fun UnoTag(
     )
 }
 
+// A yes/no question on a dark layer, drawn ON TOP of any screen (prototype: .overlay .dialog)
+@Composable
+fun UnoConfirmDialog(
+    title: String,
+    message: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    confirmText: String = "YES",
+    dismissText: String = "NO",
+    confirmEnabled: Boolean = true
+) {
+    // the system Back button answers "NO" (the prototype does the same with Escape)
+    BackHandler(onBack = onDismiss)
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xB8100006))
+            // eats the taps, so nothing behind the dialog can be pressed
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        // we are not inside UnoScreen, so we work out the unit ourselves
+        CompositionLocalProvider(LocalUnit provides unoUnit(maxWidth, maxHeight)) {
+            val u = LocalUnit.current
+            val shape = RoundedCornerShape(u * 2f)
+
+            Column(
+                modifier = Modifier
+                    .width(u * 44f)
+                    .heightIn(min = u * 29f)
+                    .hardShadow(Color(0xAA170007), u * 1f, u * 1.2f, shape)
+                    .background(UnoColors.CrimsonLight, shape)
+                    .border(u * 0.65f, Color(0xFF100106), shape)
+                    .padding(u * 3f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(u * 2f, Alignment.CenterVertically)
+            ) {
+                UnoHeading(text = title, sizeU = 3.7f)
+
+                UnoText(text = message, sizeU = 1.9f, weight = FontWeight.Normal)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(u * 1.5f)
+                ) {
+                    UnoButton(
+                        text = confirmText,
+                        onClick = onConfirm,
+                        modifier = Modifier.weight(1f),
+                        style = UnoButtonStyles.Green,
+                        enabled = confirmEnabled,
+                        heightU = 5.8f,
+                        fontSizeU = 2.4f
+                    )
+                    UnoButton(
+                        text = dismissText,
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                        style = UnoButtonStyles.Blue,
+                        heightU = 5.8f,
+                        fontSizeU = 2.4f
+                    )
+                }
+            }
+        }
+    }
+}
+
 // preview to reuse for every check
 @Preview(showBackground = true, widthDp = 851, heightDp = 393)
 @Composable
@@ -608,6 +697,17 @@ fun UnoDesignPreview() {
                     UnoTag("HOST")
                 }
             }
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 851, heightDp = 393)
+@Composable
+fun UnoConfirmDialogPreview() {
+    UNO_no_mercyTheme {
+        Box(Modifier.fillMaxSize()) {
+            UnoScreen { }
+            UnoConfirmDialog("LEAVE ROOM?", "Do you really want to leave the room?", {}, {})
         }
     }
 }
