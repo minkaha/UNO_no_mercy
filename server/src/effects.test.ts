@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyCardEffect } from "./effects";
+import { applyCardEffect, applyCardsEffect } from "./effects";
 import { advanceTurn, checkMercy, drawOne, giveCards } from "./room";
 import { card, makeRoom } from "./testUtils";
 
@@ -202,4 +202,84 @@ test("giveCards: gives fewer cards if the whole game ran out", () => {
   const room = makeRoom([[], []], card("red", "5"), { drawPile: [card("blue", "1")] });
   const got = giveCards(room, room.players[0], 5);
   assert.equal(got.length, 1);
+});
+
+// ---------- playing several cards ----------
+
+// helper: p0 throws all the cards together (they are already on the discard pile, like in index.ts)
+function playMany(room: ReturnType<typeof makeRoom>, cs: ReturnType<typeof card>[], opts = {}) {
+  room.discardPile.push(...cs);
+  return applyCardsEffect(room, room.players[0], cs, opts);
+}
+
+test("several skips: each one skips one more player (but never more than a full circle)", () => {
+  const room = makeRoom([[], [], [], []]);
+  advanceTurn(room, playMany(room, [card("red", "skip"), card("blue", "skip")]).steps);
+  assert.equal(room.currentTurnId, "p3");   // p1 and p2 skipped
+
+  const two = makeRoom([[], []]);
+  advanceTurn(two, playMany(two, [card("red", "skip"), card("blue", "skip")]).steps);
+  assert.equal(two.currentTurnId, "p0");    // with 2 players the thrower plays again, not the opponent
+});
+
+test("several reverses: the direction flips once per card", () => {
+  const room = makeRoom([[], [], []]);
+  playMany(room, [card("red", "reverse"), card("blue", "reverse")]);
+  assert.equal(room.direction, 1);          // two flips cancel out
+  const three = makeRoom([[], [], []]);
+  playMany(three, [card("red", "reverse"), card("blue", "reverse"), card("green", "reverse")]);
+  assert.equal(three.direction, -1);
+});
+
+test("several draw cards: the penalties add up", () => {
+  const room = makeRoom([[], [], []]);
+  playMany(room, [card("red", "draw2"), card("blue", "draw2")]);
+  assert.equal(room.pendingDraw, 4);
+  assert.equal(room.pendingType, "normal");
+
+  const w = makeRoom([[], [], []]);
+  playMany(w, [card("wild", "wild_draw6"), card("wild", "wild_draw6")], { chosenColor: "green" });
+  assert.equal(w.pendingDraw, 12);
+  assert.equal(w.currentColor, "green");
+});
+
+test("several skip_everyone: the player plays again", () => {
+  const room = makeRoom([[], [], []]);
+  advanceTurn(room, playMany(room, [card("red", "skip_everyone"), card("blue", "skip_everyone")]).steps);
+  assert.equal(room.currentTurnId, "p0");
+});
+
+test("several 7s: the hands are swapped only ONCE", () => {
+  const mine = [card("green", "1")];
+  const theirs = [card("blue", "2"), card("blue", "3")];
+  const room = makeRoom([mine, theirs, []]);
+  playMany(room, [card("red", "7"), card("blue", "7")], { targetId: "p1" });
+  assert.deepEqual(room.players[0].hand, theirs);
+  assert.deepEqual(room.players[1].hand, mine);
+});
+
+test("several 0s: the hands rotate once per card", () => {
+  const h0 = [card("green", "1")], h1 = [card("green", "2")], h2 = [card("green", "3")];
+  const room = makeRoom([h0, h1, h2]);
+  playMany(room, [card("red", "0"), card("blue", "0")]);
+  // two rotations clockwise: p0 gets the hand of p1, p1 the hand of p2, p2 the hand of p0
+  assert.deepEqual(room.players[0].hand, h1);
+  assert.deepEqual(room.players[1].hand, h2);
+  assert.deepEqual(room.players[2].hand, h0);
+});
+
+test("several discard_all: every card of that color leaves the hand, the last card played stays on top", () => {
+  const hand = [card("red", "1"), card("red", "2"), card("blue", "3")];
+  const room = makeRoom([hand, []]);
+  const a = card("red", "discard_all"), b = card("red", "discard_all");
+  playMany(room, [a, b]);
+  assert.deepEqual(room.players[0].hand.map((c) => c.value), ["3"]);
+  assert.equal(room.discardPile[room.discardPile.length - 1], b);
+  assert.equal(room.currentColor, "red");
+});
+
+test("several cards of different colors: the last card sets the active color", () => {
+  const room = makeRoom([[], [], []]);
+  playMany(room, [card("red", "3"), card("blue", "3"), card("green", "3")]);
+  assert.equal(room.currentColor, "green");
 });

@@ -594,3 +594,108 @@ test("host leaves at game over: a random remaining player becomes host and can p
   assert.equal(reply.ok, true);
   assert.equal(room.started, false);
 });
+
+// =====================================================================
+// play_cards: several cards in one play
+// =====================================================================
+
+test("play_cards: same-value cards go to the discard pile in order and the turn moves once", async () => {
+  const { sockets, room, setTable } = await startGame(3);
+  setTable(c("top", "red", "5"), [
+    [c("a", "red", "3"), c("b", "blue", "3"), c("d", "green", "3"), c("keep", "yellow", "9")],
+    [c("x", "red", "1")], [c("y", "red", "2")],
+  ]);
+
+  const reply = await request(sockets[0], "play_cards", { cardIds: ["a", "b", "d"] });
+  assert.equal(reply.ok, true);
+  assert.deepEqual(room.players[0].hand.map((k) => k.id), ["keep"]);
+  assert.deepEqual(room.discardPile.slice(-3).map((k) => k.id), ["a", "b", "d"]);
+  assert.equal(room.currentColor, "green");                 // the last card sets the color
+  assert.equal(room.currentTurnId, sockets[1].id);          // one turn, not three
+});
+
+test("play_cards: invalid requests are rejected and nothing changes", async () => {
+  const { sockets, room, setTable } = await startGame(2);
+  setTable(c("top", "red", "5"), [
+    [c("a", "red", "3"), c("b", "blue", "3"), c("e", "red", "4")],
+    [c("x", "red", "1"), c("x2", "red", "2")],
+  ]);
+
+  const bad = async (who: number, data: any) => {
+    const reply = await request(sockets[who], "play_cards", data);
+    assert.equal(reply.ok, false, JSON.stringify(data));
+  };
+  await bad(0, { cardIds: [] });                       // nothing selected
+  await bad(0, { cardIds: "a" });                      // not a list
+  await bad(0, { cardIds: ["a", "e"] });               // different values
+  await bad(0, { cardIds: ["b", "a"] });               // the FIRST card is not legal on the top card
+  await bad(0, { cardIds: ["a", "a"] });               // same card twice
+  await bad(0, { cardIds: ["a", "x"] });               // x is in someone else's hand
+  await bad(1, { cardIds: ["x", "x2"] });              // not your turn
+
+  assert.equal(room.players[0].hand.length, 3);
+  assert.equal(room.players[1].hand.length, 2);
+  assert.equal(room.currentTurnId, sockets[0].id);
+});
+
+test("play_cards: two +2 add up and the victim takes all 4", async () => {
+  const { sockets, room, setTable } = await startGame(3);
+  setTable(c("top", "red", "5"), [
+    [c("a", "red", "draw2"), c("b", "blue", "draw2"), c("k", "yellow", "9")],
+    [c("x", "green", "1")], [c("y", "red", "2")],
+  ]);
+
+  await request(sockets[0], "play_cards", { cardIds: ["a", "b"] });
+  assert.equal(room.pendingDraw, 4);
+  assert.equal(room.currentTurnId, sockets[1].id);
+
+  const reply = await request(sockets[1], "draw_card");
+  assert.equal(reply.drawn.length, 4);
+  assert.equal(room.players[1].hand.length, 5);
+  assert.equal(room.currentTurnId, sockets[2].id);
+});
+
+test("play_cards: two skips skip two players", async () => {
+  const { sockets, room, setTable } = await startGame(4);
+  setTable(c("top", "red", "5"), [
+    [c("a", "red", "skip"), c("b", "blue", "skip"), c("k", "yellow", "9")],
+    [c("x", "red", "1")], [c("y", "red", "2")], [c("z", "red", "3")],
+  ]);
+  await request(sockets[0], "play_cards", { cardIds: ["a", "b"] });
+  assert.equal(room.currentTurnId, sockets[3].id);
+});
+
+test("play_cards: two 7s swap the hands only once, with the cards you have left", async () => {
+  const { sockets, room, setTable } = await startGame(2);
+  setTable(c("top", "red", "5"), [
+    [c("a", "red", "7"), c("b", "blue", "7"), c("k", "yellow", "9")],
+    [c("x", "green", "1"), c("y", "green", "2")],
+  ]);
+  const noTarget = await request(sockets[0], "play_cards", { cardIds: ["a", "b"] });
+  assert.equal(noTarget.ok, false);                    // the 7 needs a target
+
+  await request(sockets[0], "play_cards", { cardIds: ["a", "b"], targetId: sockets[1].id });
+  assert.deepEqual(room.players[0].hand.map((k) => k.id), ["x", "y"]);
+  assert.deepEqual(room.players[1].hand.map((k) => k.id), ["k"]);
+});
+
+test("play_cards: throwing the whole hand wins the game", async () => {
+  const { sockets, room, setTable } = await startGame(2);
+  setTable(c("top", "red", "5"), [[c("a", "red", "3"), c("b", "blue", "3")], [c("x", "red", "1"), c("y", "red", "2")]]);
+  await request(sockets[0], "play_cards", { cardIds: ["a", "b"] });
+  assert.equal(room.winnerId, sockets[0].id);
+});
+
+test("play_cards: ending with 1 card starts the UNO check, call_uno stops it", async () => {
+  const { sockets, room, setTable } = await startGame(2);
+  setTable(c("top", "red", "5"), [
+    [c("a", "red", "3"), c("b", "blue", "3"), c("k", "yellow", "9")],
+    [c("x", "red", "1"), c("y", "red", "2")],
+  ]);
+  await request(sockets[0], "play_cards", { cardIds: ["a", "b"] });
+  assert.equal(room.players[0].hand.length, 1);
+  assert.ok(room.players[0].unoTimer);                 // the grace timer is running
+
+  await request(sockets[0], "call_uno");
+  assert.equal(room.players[0].unoTimer, null);
+});
