@@ -330,21 +330,26 @@ private fun PlayerRow(
             )
         }
 
-        // weight(1f, fill = false): the name takes the space it needs,
-        // and is cut with "..." only if it would push the pill out of the row
-        Text(
-            text = player.name.uppercase(),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = unoTextStyle(ProtestStrike, unitSp(1.85f), UnoColors.TextDark),
-            modifier = Modifier.weight(1f, fill = false)
-        )
+        // name + YOU take ALL the free space (weight(1f)), so the pill is pushed to the right edge
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(u * 1f),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // weight(1f, fill = false): the name takes only the space it needs,
+            // and is cut with "..." only if it would push YOU out of the row
+            Text(
+                text = player.name.uppercase(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = unoTextStyle(ProtestStrike, unitSp(1.85f), UnoColors.TextDark),
+                modifier = Modifier.weight(1f, fill = false)
+            )
 
-        if (isMe) {
-            SmallLabel("YOU", 1.1f, UnoColors.Crimson, letterSpacingU = 0.07f, weight = FontWeight.Black)
+            if (isMe) {
+                SmallLabel("YOU", 1.1f, UnoColors.Crimson, letterSpacingU = 0.07f, weight = FontWeight.Black)
+            }
         }
-
-        Spacer(Modifier.weight(1f))
 
         when {
             isHost -> StatusPill("HOST", UnoColors.Yellow, UnoColors.TextDark, dot = null)
