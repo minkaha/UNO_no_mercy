@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -532,24 +533,84 @@ fun UnoHeading(
     }
 }
 
+// The crimson box with a thick outline (same look as the Join dialog).
+@Composable
+fun UnoPanel(
+    modifier: Modifier = Modifier,
+    cornerU: Float = 2f,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val u = LocalUnit.current
+    val shape = RoundedCornerShape(u * cornerU)
+
+    Column(
+        modifier = modifier
+            .hardShadow(Color(0xAA170007), u * 1f, u * 1.2f, shape)
+            .background(UnoColors.CrimsonLight, shape)
+            .border(u * 0.65f, Color(0xFF100106), shape)
+            .padding(horizontal = u * 2.4f, vertical = u * 1.8f),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(u * 1f),
+        content = content
+    )
+}
+
+// The room code: big yellow letters on a dark box (like "FURVX" in the wireframe)
+@Composable
+fun UnoCodeBox(
+    code: String,
+    modifier: Modifier = Modifier
+) {
+    val u = LocalUnit.current
+    val shape = RoundedCornerShape(u * 1.5f)
+
+    Text(
+        text = code,
+        maxLines = 1,
+        softWrap = false,
+        style = unoTextStyle(ProtestStrike, unitSp(6.7f), UnoColors.Yellow, unitSp(1f)),
+        modifier = modifier
+            .background(UnoColors.Wine, shape)
+            .border(u * 0.5f, Color(0xFF160004), shape)
+            .padding(horizontal = u * 3f, vertical = u * 1f)
+    )
+}
+
+// A small yellow label, for example "HOST"
+@Composable
+fun UnoTag(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    val u = LocalUnit.current
+
+    Text(
+        text = text,
+        maxLines = 1,
+        softWrap = false,
+        style = unoTextStyle(ProtestStrike, unitSp(1.5f), Color(0xFF17120A)),
+        modifier = modifier
+            .background(UnoColors.Yellow, RoundedCornerShape(50))
+            .padding(horizontal = u * 1.1f, vertical = u * 0.45f)
+    )
+}
+
 // preview to reuse for every check
 @Preview(showBackground = true, widthDp = 851, heightDp = 393)
 @Composable
 fun UnoDesignPreview() {
     UNO_no_mercyTheme {
-        UnoScreen {
-            var text by remember { mutableStateOf("") }
+        UnoScreen(showCards = false) {
             Column(
                 Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
             ) {
-                UnoTextField(
-                    value = text,
-                    onValueChange = { text = it.uppercase() },
-                    placeholder = "ENTER YOUR NAME",
-                    modifier = Modifier.width(400.dp).height(50.dp)
-                )
+                UnoCodeBox("FURVX")
+                UnoPanel(Modifier.width(300.dp)) {
+                    UnoText("PLAYERS  2/6", 2.4f)
+                    UnoTag("HOST")
+                }
             }
         }
     }
