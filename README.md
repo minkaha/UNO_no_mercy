@@ -106,8 +106,8 @@ The Android app has no meaningful automated tests yet.
 
 ## Known issues of the Android app
 
-- The lobby has no **Ready** button, so with the default server settings a game cannot start.
 - There is no **UNO** button: app players always get the penalty.
 - Playing several cards at once is not available in the app.
+- A guest cannot take back **I'M READY** once pressed (the server would allow it).
 
-See the installation manual for temporary workarounds.
+See the installation manual for a temporary workaround for the UNO button.

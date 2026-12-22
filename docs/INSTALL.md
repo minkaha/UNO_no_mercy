@@ -30,20 +30,21 @@ Expected output: `Server running on 0.0.0.0:3000`. Stop it with `Ctrl+C`.
 | `ROULETTE_MS` | `1000` | pause between two roulette cards |
 | `RECONNECT_MS` | `60000` | time to come back after a lost connection |
 | `UNO_GRACE_MS` | `3000` | time to call UNO |
-| `REQUIRE_READY` | on | `0` lets the host start without the guests being ready |
+| `REQUIRE_READY` | on | `0` lets the host start without the guests pressing I'M READY |
 
 If you change `RECONNECT_MS`, change `RECONNECT_WINDOW_MS` in `SocketManager.kt` too.
 
-**Temporary workaround** while the app has no Ready and UNO buttons:
+**Temporary workaround** while the app has no UNO button: give players much more time to
+call UNO (here 10 minutes), otherwise they draw 2 cards 3 seconds after going down to one card.
 
 ```bash
 # macOS / Linux
-REQUIRE_READY=0 UNO_GRACE_MS=600000 npm run dev
+UNO_GRACE_MS=600000 npm run dev
 ```
 
 ```powershell
 # Windows PowerShell
-$env:REQUIRE_READY="0"; $env:UNO_GRACE_MS="600000"; npm run dev
+$env:UNO_GRACE_MS="600000"; npm run dev
 ```
 
 ## 3. Android app
@@ -93,8 +94,9 @@ Prefer HTTPS.
 1. Start the server.
 2. Open the app on two devices and enter a name on both.
 3. Device A: **Create room**. Device B: **Join room** with the code.
-4. Device A: **Start game**.
-5. Each device plays one turn.
+4. Device B: **I'M READY**. The host is always ready.
+5. Device A: **Start game** (enabled when every guest is ready).
+6. Each device plays one turn.
 
 ## 6. Troubleshooting
 
@@ -103,6 +105,6 @@ Prefer HTTPS.
 | "Could not connect to server" | Is the server running? Same Wi-Fi? Right IP? |
 | Still not reachable | Allow Node.js / port 3000 in the PC firewall. Open `http://<IP>:3000/socket.io/?EIO=4&transport=polling` in the phone browser: a line starting with `0{` means the server is reachable. |
 | Works at home, not at university | Many public networks block device-to-device traffic. Use a phone hotspot or a hosted server. |
-| "Waiting for 1 player to be ready" | See the workaround in section 2. |
+| The host cannot press Start game | Every guest must press **I'M READY**. |
 | Build fails with "not a valid file-based resource name" | See section 3. |
 | "Connection lost: you are no longer in that room." | The 60 seconds expired, or the server was restarted. |
