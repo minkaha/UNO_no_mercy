@@ -1,5 +1,6 @@
 package com.unonomercy.app
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -11,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -40,7 +42,7 @@ fun GameScreen (
     error: String? = null,
     actionsConnected: Boolean = false,
     onBack: () -> Unit,
-    onPlayCard: (String, String?, String?) -> Unit = { _, _, _ -> },
+    onPlayCards: (List<String>, String?, String?) -> Unit = { _, _, _ -> },
     onChooseRouletteColor: (String) -> Unit = {},
     onDrawCard: () -> Unit = {},
     unoEvent: UnoEvent? = null,
@@ -51,9 +53,9 @@ fun GameScreen (
         mutableStateOf(false)
     }
 
-    //Local interface state: which card was selected?
-    var selectedCardId by remember(game.code) {
-        mutableStateOf<String?>(null)
+    // the selected cards, in the order they were tapped (the last one will end up on top)
+    var selectedIds by remember(game.code) {
+        mutableStateOf<List<String>>(emptyList())
     }
 
     var showColorDialog by remember(game.code) {
@@ -107,8 +109,13 @@ fun GameScreen (
                 game.winnerId == null &&
                 (handSize == 1 || (handSize == 2 && isMyTurn && game.roulette == null))
 
-    val selectedCardIsPlayable =
-        selectedCardId != null && selectedCardId in game.playableCardIds
+    val selectedCards = cardsOf(selectedIds, game.yourHand)
+    val canPlaySelection = canPlayTogether(selectedCards, game.playableCardIds)
+
+    // after picking one card: are there others that could join it?
+    val canAddMore = selectedCards.isNotEmpty() && game.yourHand.any { card ->
+        card.id !in selectedIds && canPlayTogether(selectedCards + card, game.playableCardIds)
+    }
 
     val canDraw =
         canAct &&
@@ -156,14 +163,10 @@ fun GameScreen (
         else -> 48.dp
     }
 
-    //clear the section if the selected card is no longer in your hand
-    LaunchedEffect(game.yourHand, isMyTurn) {
-        if (!isMyTurn || game.yourHand.none {
-                it.id == selectedCardId
-            }
-        ) {
-            selectedCardId = null
-        }
+    // keep the selection valid when the hand or the playable cards change
+    LaunchedEffect(game.yourHand, game.playableCardIds, isMyTurn) {
+        selectedIds = if (!isMyTurn) emptyList()
+        else cleanSelection(selectedIds, game.yourHand, game.playableCardIds)
     }
 
 
@@ -426,9 +429,12 @@ Box(modifier = modifier.fillMaxSize()) {
                         UnoCard(
                             card = card,
                             width = handCardWidth,
-                            selected = selectedCardId == card.id,
+                            selected = card.id in selectedIds,
+                            order = if (selectedIds.size > 1) selectedIds.indexOf(card.id) + 1 else null,
                             enabled = canAct,
-                            onClick = { selectedCardId = card.id }
+                            onClick = {
+                                selectedIds = toggleSelection(selectedIds, card, game.yourHand, game.playableCardIds)
+                            }
                         )
                     }
                 }
@@ -446,9 +452,12 @@ Box(modifier = modifier.fillMaxSize()) {
                     UnoCard(
                         card = card,
                         width = handCardWidth,
-                        selected = selectedCardId == card.id,
+                        selected = card.id in selectedIds,
+                        order = if (selectedIds.size > 1) selectedIds.indexOf(card.id) + 1 else null,
                         enabled = canAct,
-                        onClick = { selectedCardId = card.id }
+                        onClick = {
+                            selectedIds = toggleSelection(selectedIds, card, game.yourHand, game.playableCardIds)
+                        }
                     )
                 }
             }
@@ -457,40 +466,33 @@ Box(modifier = modifier.fillMaxSize()) {
         // 6. play selected card
         Button(
             onClick = {
-                selectedCardId?.let { cardId ->
-
-                    val selectedCard = game.yourHand.firstOrNull {
-                        it.id == cardId
-                    }
-
-                    if (selectedCard != null) {
-                        when (selectedCard.value) {
-
-                            // These cards require a colour choice
-                            "wild_draw6",
-                            "wild_draw10",
-                            "wild_reverse_draw4" -> {
-                                showColorDialog = true
-                            }
-
-                            // A 7 requires choosing another player
-                            "7" -> {
-                                showTargetDialog = true
-                            }
-
-                            else -> {
-                                onPlayCard(cardId, null, null)
-                            }
-                        }
-                    }
+                // the FIRST card decides what else is needed (rules.ts checks the first one)
+                val first = selectedCards.firstOrNull()
+                when {
+                    first == null -> {}
+                    needsColorChoice(first) -> showColorDialog = true
+                    first.value == "7" -> showTargetDialog = true
+                    else -> onPlayCards(selectedIds, null, null)
                 }
             },
-            enabled = canAct && selectedCardIsPlayable,
+            enabled = canAct && canPlaySelection,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                if (acting) "Waiting for server..."
-                else "Play selected card"
+                when {
+                    acting -> "Waiting for server..."
+                    selectedIds.size > 1 -> "Play ${selectedIds.size} cards"
+                    else -> "Play selected card"
+                }
+            )
+        }
+
+        // a hint, only when more cards could join the selection
+        if (canAct && canAddMore) {
+            Text(
+                text = "Tap more cards with the same value to play them together. The last one you tap ends up on top.",
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center
             )
         }
 
@@ -546,9 +548,7 @@ Box(modifier = modifier.fillMaxSize()) {
                     colorOptions.forEach{(label, value, color) ->
                         Button(
                             onClick = {
-                                selectedCardId?.let { cardId ->
-                                    onPlayCard(cardId, value, null)
-                                }
+                                if (selectedIds.isNotEmpty()) onPlayCards(selectedIds, value, null)
                                 showColorDialog = false
                             },
                             modifier = Modifier.fillMaxWidth(),
@@ -612,16 +612,7 @@ Box(modifier = modifier.fillMaxSize()) {
 
                         Button(
                             onClick = {
-                                selectedCardId?.let { cardId ->
-
-                                    // Send the card ID and selected opponent ID
-                                    onPlayCard(
-                                        cardId,
-                                        null,
-                                        target.id
-                                    )
-                                }
-
+                                if (selectedIds.isNotEmpty()) onPlayCards(selectedIds, null, target.id)
                                 showTargetDialog = false
                             },
 
@@ -856,18 +847,38 @@ private fun UnoCard(
     width: Dp,
     selected: Boolean = false,
     enabled: Boolean = false,
+    order: Int? = null,
     onClick: () -> Unit = {}
 ) {
     val shape = RoundedCornerShape(width * 0.08f)
 
-    UnoCardFace(
-        card = card,
-        modifier = Modifier
-            .width(width)
-            // a yellow outline only on the selected card
-            .then(if (selected) Modifier.border(3.dp, UnoColors.Yellow, shape) else Modifier)
-            .clickable(enabled = enabled, onClick = onClick)
-    )
+    Box {
+        UnoCardFace(
+            card = card,
+            modifier = Modifier
+                .width(width)
+                // a yellow outline only on the selected card
+                .then(if (selected) Modifier.border(3.dp, UnoColors.Yellow, shape) else Modifier)
+                .clickable(enabled = enabled, onClick = onClick)
+        )
+
+        if (order != null && order > 0) {
+            Text(
+                text = "$order",
+                color = UnoColors.TextDark,
+                fontWeight = FontWeight.Black,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(3.dp)
+                    .size(20.dp)
+                    .background(UnoColors.Yellow, CircleShape)
+                    .border(2.dp, UnoColors.Ink, CircleShape)
+                    .wrapContentHeight()      // centers the number vertically in the circle
+            )
+        }
+    }
 }
 
 

@@ -255,9 +255,9 @@ class MainActivity : ComponentActivity() {
                                         socketManager.setReady(ready, onResult)
                                     },
 
-                                    playCard = { cardId, onResult, chosenColor, targetId ->
-                                        socketManager.playCard(
-                                            cardId = cardId,
+                                    playCards = { cardIds, onResult, chosenColor, targetId ->
+                                        socketManager.playCards(
+                                            cardIds = cardIds,
                                             onResult = onResult,
                                             chosenColor = chosenColor,
                                             targetId = targetId

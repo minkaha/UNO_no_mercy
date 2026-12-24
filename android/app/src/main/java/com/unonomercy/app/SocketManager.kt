@@ -8,6 +8,7 @@ import java.net.URI
 import io.socket.client.AckWithTimeout
 import org.json.JSONObject
 import android.os.Handler
+import org.json.JSONArray
 
 const val DEFAULT_SERVER_URL = "http://10.0.2.2:3000" // emulator -> your PC
 
@@ -544,35 +545,6 @@ class SocketManager(
         }
     }
 
-    // request to play a specific card
-    fun playCard(
-        cardId: String,
-        onResult: (String?) -> Unit,
-        chosenColor: String? = null,
-        targetId: String? = null
-    ) {
-        val data = JSONObject()
-
-        //every card needs its id
-        data.put("cardId", cardId)
-
-        // add the chosen color when required
-        if(chosenColor != null) {
-            data.put("chosenColor", chosenColor)
-        }
-
-        // add the target player when swapping hands
-        if(targetId != null) {
-            data.put("targetId", targetId)
-        }
-
-        requestGameAction(
-            "play_card",
-            data,
-            onResult
-        )
-    }
-
     fun chooseRouletteColor(
         color: String,
         onResult: (String?) -> Unit
@@ -597,6 +569,23 @@ class SocketManager(
             onResult
         )
     }
+
+    // play one or more cards. The ORDER matters: the first must be legal, the last ends up on top
+    fun playCards(
+        cardIds: List<String>,
+        onResult: (String?) -> Unit,
+        chosenColor: String? = null,
+        targetId: String? = null
+    ) {
+        val data = JSONObject()
+        data.put("cardIds", JSONArray(cardIds))      // a JSON list: ["id1", "id2", ...]
+
+        if (chosenColor != null) data.put("chosenColor", chosenColor)
+        if (targetId != null) data.put("targetId", targetId)
+
+        requestGameAction("play_cards", data, onResult)
+    }
+
 
     // the server sends "back_to_lobby" to everybody in the room when the host presses "play again"
     fun listenForBackToLobby(
