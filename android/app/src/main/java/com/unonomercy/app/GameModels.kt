@@ -14,7 +14,8 @@ data class GamePlayer(
     val name: String,
     val cardCount: Int,
     val eliminated: Boolean = false,
-    val connected: Boolean = true // false when player is reconnecting
+    val connected: Boolean = true, // false when player is reconnecting
+    val calledUno: Boolean = false // the server sends true once the player said UNO
 )
 
 // info about a wild color roulette
@@ -45,4 +46,13 @@ data class GameStartState(
     val pendingType: String? = null,
     val hasDrawn: Boolean = false,
     val roulette: RouletteState? = null
+)
+
+// to show that someone called UNO for a moment on the game screen
+data class UnoEvent(
+    val playerId: String,
+    val name: String,
+    val penaltyCards: Int = 0,
+    // time is necessary bc otherwise two events would be the same
+    val time: Long = System.currentTimeMillis() // when it arrived
 )

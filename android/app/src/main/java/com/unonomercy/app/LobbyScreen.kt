@@ -494,8 +494,8 @@ private fun ActionPanel(
                 .size(u * 12f, u * 8f)
         ) {
             PanelCard(R.drawable.uno_yellow_6, -20f, u * 0.7f, u * 0.2f)
-            PanelCard(R.drawable.uno_card_4, -2f, u * 3.65f, -(u * 0.25f))
-            PanelCard(R.drawable.uno_card_1, 18f, u * 6.7f, u * 0.2f)
+            PanelCard(R.drawable.uno_blue_draw4, -2f, u * 3.65f, -(u * 0.25f))
+            PanelCard(R.drawable.uno_green_skip_everyone, 18f, u * 6.7f, u * 0.2f)
         }
     }
 }

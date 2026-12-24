@@ -210,19 +210,19 @@ private fun Backdrop() {
 @Composable
 private fun BoxWithConstraintsScope.CornerCards() {
     CornerCard(
-        R.drawable.uno_card_1, -35f,
+        R.drawable.uno_blue_draw4, -35f,
         Modifier.align(Alignment.TopStart).offset(x = maxWidth * 0.005f, y = maxHeight * 0.08f)
     )
     CornerCard(
-        R.drawable.uno_card_2, -18f,
+        R.drawable.uno_wild_color_roulette, -18f,
         Modifier.align(Alignment.TopStart).offset(x = maxWidth * 0.05f, y = maxHeight * 0.03f)
     )
     CornerCard(
-        R.drawable.uno_card_3, 35f,
+        R.drawable.uno_green_skip, 35f,
         Modifier.align(Alignment.TopEnd).offset(x = -(maxWidth * 0.005f), y = maxHeight * 0.13f)
     )
     CornerCard(
-        R.drawable.uno_card_4, 16f,
+        R.drawable.uno_wild_draw6, 16f,
         Modifier.align(Alignment.TopEnd).offset(x = -(maxWidth * 0.05f), y = maxHeight * 0.02f)
     )
 }

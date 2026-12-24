@@ -415,7 +415,8 @@ class SocketManager(
                     name = player.getString("name"),
                     cardCount = player.getInt("cardCount"),
                     eliminated = player.optBoolean("eliminated", false),
-                    connected = player.optBoolean("connected", true)
+                    connected = player.optBoolean("connected", true),
+                    calledUno = player.optBoolean("calledUno", false)
                 )
             )
         }
@@ -620,4 +621,32 @@ class SocketManager(
         )
     }
 
+    // say uno
+    fun callUno(
+        onResult: (String?) -> Unit
+    ) {
+        requestGameAction("call_uno", JSONObject(), onResult)
+    }
+
+    //uno called and uno penalty
+    fun listenForUnoEvents(onUnoEvent: (UnoEvent) -> Unit) {
+        socket.on("uno_called") { args ->
+            val data = args.firstOrNull() as? JSONObject ?: return@on
+            val event = UnoEvent(
+                playerId = data.optString("playerId"),
+                name = data.optString("name")
+            )
+            updateUi { onUnoEvent(event) }
+        }
+
+        socket.on("uno_penalty") { args ->
+            val data = args.firstOrNull() as? JSONObject ?: return@on
+            val event = UnoEvent(
+                playerId = data.optString("playerId"),
+                name = data.optString("name"),
+                penaltyCards = data.optInt("cards", 2)
+            )
+            updateUi { onUnoEvent(event) }
+        }
+    }
 }

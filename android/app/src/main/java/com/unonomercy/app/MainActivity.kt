@@ -53,6 +53,9 @@ class MainActivity : ComponentActivity() {
    // Once the server sends the game_started event, this variable will contain the information about the match.
     private var latestGameStart by mutableStateOf<GameStartState?>(null)
 
+    // last said uno or forgot uno event of the running game
+    private var unoEvent by mutableStateOf<UnoEvent?>(null)
+
     private var connected by mutableStateOf(false)
     private var connectionError by mutableStateOf<String?>(null)
 
@@ -75,6 +78,7 @@ class MainActivity : ComponentActivity() {
 
         latestRoom = null
         latestGameStart = null
+        unoEvent = null
         myPlayerId = null
 
         connectionError = message
@@ -120,6 +124,13 @@ class MainActivity : ComponentActivity() {
         socketManager.listenForGameUpdates { gameUpdate ->
             if(connected && latestRoom?.code == gameUpdate.code){
                 latestGameStart = gameUpdate
+            }
+        }
+
+        // somebody said UNO, or forgot it and got the penalty
+        socketManager.listenForUnoEvents { event ->
+            if (connected && latestGameStart != null) {
+                unoEvent = event
             }
         }
 
@@ -193,6 +204,8 @@ class MainActivity : ComponentActivity() {
                                     reconnecting = reconnecting,
                                     rejoinedCode = rejoinedCode,
                                     startMessage = homeNotice,
+                                    unoEvent = unoEvent,
+                                    callUno = {onResult -> socketManager.callUno(onResult)},
                                     resetConnection = { message ->
                                         invalidateConnection(message)
                                     },

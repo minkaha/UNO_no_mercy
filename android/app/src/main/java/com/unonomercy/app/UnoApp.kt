@@ -30,6 +30,8 @@ fun UnoApp(
     playCard:(String, (String?) -> Unit, String?, String?) -> Unit,
     chooseRouletteColor: (String, (String?) -> Unit) -> Unit,
     drawCard: ((String?) -> Unit) -> Unit,
+    callUno: ((String?) -> Unit) -> Unit,
+    unoEvent: UnoEvent? = null,
     playAgain:((String?) -> Unit) -> Unit,
 
     resetConnection: (String) -> Unit,
@@ -165,6 +167,24 @@ fun UnoApp(
             }
         }
     }
+
+    // true while wait for the server to answer "UNO!"
+    var callingUno by remember { mutableStateOf(false) }
+
+    // not a normal game action --> you call UNO right after your turn,
+    // when it's already the next player's turn, so requestGameAction would refuse it.
+    fun requestCallUno() {
+        if (callingUno || leaving || game == null || game.winnerId != null) return
+
+        callingUno = true
+        error = null
+
+        callUno { unoError ->
+            callingUno = false
+            if (unoError != null) error = unoError
+        }
+    }
+
 
     // host only: ask the server to bring everybody back to the lobby
     fun requestPlayAgain() {
@@ -329,7 +349,9 @@ fun UnoApp(
                     requestGameAction { onResult ->
                         drawCard(onResult)
                     }
-                }
+                },
+                unoEvent = unoEvent,
+                onCallUno = {requestCallUno()}
             )
         } else {
 

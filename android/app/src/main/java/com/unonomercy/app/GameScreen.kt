@@ -1,5 +1,6 @@
 package com.unonomercy.app
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -25,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.tooling.preview.Preview
 import com.unonomercy.app.ui.theme.UNO_no_mercyTheme
+import com.unonomercy.app.ui.theme.UnoColors
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.delay
 
@@ -40,7 +42,9 @@ fun GameScreen (
     onBack: () -> Unit,
     onPlayCard: (String, String?, String?) -> Unit = { _, _, _ -> },
     onChooseRouletteColor: (String) -> Unit = {},
-    onDrawCard: () -> Unit = {}
+    onDrawCard: () -> Unit = {},
+    unoEvent: UnoEvent? = null,
+    onCallUno: () -> Unit = {}
 ) {
     // local interface state: is the hand expanded?
     var expanded by remember(game.code) {
@@ -63,16 +67,16 @@ fun GameScreen (
 
     val isMyTurn =
         myPlayerId == game.currentTurnId &&
-        game.winnerId == null
+                game.winnerId == null
 
-    var secondsLeft by remember { mutableStateOf(0L)} // 0L is a Long integer
+    var secondsLeft by remember { mutableStateOf(0L) } // 0L is a Long integer
 
-    LaunchedEffect(game.turnEndsAt){
-        while(game.turnEndsAt > 0 && game.winnerId == null){
+    LaunchedEffect(game.turnEndsAt) {
+        while (game.turnEndsAt > 0 && game.winnerId == null) {
             secondsLeft = maxOf(0L, (game.turnEndsAt - System.currentTimeMillis()) / 1000)
             delay(1000)
         }
-        if(game.turnEndsAt == 0L) secondsLeft = 0
+        if (game.turnEndsAt == 0L) secondsLeft = 0
     }
 
     val currentTurnName = game.players.firstOrNull {
@@ -85,28 +89,38 @@ fun GameScreen (
 
     val canAct =
         actionsConnected &&
-        isMyTurn &&
-        !isMyPlayerEliminated &&
-        !leaving &&
-        !acting &&
-        game.roulette == null &&
-        game.winnerId == null
+                isMyTurn &&
+                !isMyPlayerEliminated &&
+                !leaving &&
+                !acting &&
+                game.roulette == null &&
+                game.winnerId == null
+
+    val me = game.players.firstOrNull { it.id == myPlayerId }
+    val handSize = game.yourHand.size
+
+    // 1 card at any moment, or 2 cards on your own turn (calling before you play)
+    val canCallUno =
+        actionsConnected &&
+                !leaving &&
+                me != null && !me.eliminated && !me.calledUno &&
+                game.winnerId == null &&
+                (handSize == 1 || (handSize == 2 && isMyTurn && game.roulette == null))
 
     val selectedCardIsPlayable =
-        selectedCardId != null &&
-                selectedCardId in game.playableCardIds
+        selectedCardId != null && selectedCardId in game.playableCardIds
 
     val canDraw =
         canAct &&
-        (
-            game.pendingDraw > 0 ||
-            (!game.hasDrawn && game.playableCardIds.isEmpty())
-        )
+                (
+                        game.pendingDraw > 0 ||
+                                (!game.hasDrawn && game.playableCardIds.isEmpty())
+                        )
 
     // arrange the player relative to their own position
     val myIndex = game.players.indexOfFirst { it.id == myPlayerId }
 
-    val opponents = if(myIndex >= 0) {
+    val opponents = if (myIndex >= 0) {
         game.players.drop(myIndex + 1) +
                 game.players.take(myIndex)
     } else {
@@ -116,7 +130,7 @@ fun GameScreen (
     // with 3 or more opponents, use side positions
     val useSides = opponents.size >= 3
 
-    val topPlayers = if(useSides) {
+    val topPlayers = if (useSides) {
         opponents.drop(1).dropLast(1)
     } else {
         opponents
@@ -128,7 +142,7 @@ fun GameScreen (
         null
     }
 
-    val rightPlayer = if(useSides) {
+    val rightPlayer = if (useSides) {
         opponents.last()
     } else {
         null
@@ -144,8 +158,8 @@ fun GameScreen (
 
     //clear the section if the selected card is no longer in your hand
     LaunchedEffect(game.yourHand, isMyTurn) {
-        if(!isMyTurn || game.yourHand.none {
-            it.id == selectedCardId
+        if (!isMyTurn || game.yourHand.none {
+                it.id == selectedCardId
             }
         ) {
             selectedCardId = null
@@ -153,6 +167,7 @@ fun GameScreen (
     }
 
 
+Box(modifier = modifier.fillMaxSize()) {
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -185,7 +200,7 @@ fun GameScreen (
         // 2. current turn
         val turnMessage = when {
             game.winnerId != null -> {
-                val winnerName = game.players.firstOrNull{
+                val winnerName = game.players.firstOrNull {
                     it.id == game.winnerId
                 }?.name
 
@@ -207,7 +222,7 @@ fun GameScreen (
             shape = RoundedCornerShape(12.dp)
         ) {
             Text(
-                text = if(game.turnEndsAt > 0 && game.winnerId == null) 
+                text = if (game.turnEndsAt > 0 && game.winnerId == null)
                     "$turnMessage (${secondsLeft}s)"
                 else turnMessage,
                 modifier = Modifier.padding(12.dp),
@@ -256,7 +271,7 @@ fun GameScreen (
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                leftPlayer?.let{ player ->
+                leftPlayer?.let { player ->
                     OpponentSeat(
                         player = player,
                         isCurrentTurn =
@@ -272,12 +287,10 @@ fun GameScreen (
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    CardFace(
-                        label="UNO",
-                        background = Color(0xFF202020),
-                        width = 64.dp,
-                        enabled = canDraw,
-                        onClick = onDrawCard
+                    UnoCardBack(
+                        modifier = Modifier
+                            .width(64.dp)
+                            .clickable(enabled = canDraw, onClick = onDrawCard)
                     )
 
                     Text("Draw")
@@ -308,7 +321,7 @@ fun GameScreen (
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                rightPlayer?.let{ player ->
+                rightPlayer?.let { player ->
                     OpponentSeat(
                         player = player,
                         isCurrentTurn =
@@ -385,7 +398,7 @@ fun GameScreen (
             )
 
             TextButton(
-                onClick = {expanded = !expanded}
+                onClick = { expanded = !expanded }
             ) {
                 Text(
                     if (expanded) "Close" else "Expand"
@@ -393,7 +406,7 @@ fun GameScreen (
             }
         }
 
-        if(expanded) {
+        if (expanded) {
             // expand hand -> scrollable grid
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(
@@ -402,10 +415,10 @@ fun GameScreen (
                 modifier = Modifier.fillMaxWidth().height(210.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
-            ){
+            ) {
                 items(
                     items = game.yourHand,
-                    key = {it.id}
+                    key = { it.id }
                 ) { card ->
                     Box(
                         contentAlignment = Alignment.Center
@@ -415,7 +428,7 @@ fun GameScreen (
                             width = handCardWidth,
                             selected = selectedCardId == card.id,
                             enabled = canAct,
-                            onClick = {selectedCardId = card.id}
+                            onClick = { selectedCardId = card.id }
                         )
                     }
                 }
@@ -428,7 +441,7 @@ fun GameScreen (
             ) {
                 items(
                     items = game.yourHand,
-                    key = {it.id}
+                    key = { it.id }
                 ) { card ->
                     UnoCard(
                         card = card,
@@ -444,14 +457,14 @@ fun GameScreen (
         // 6. play selected card
         Button(
             onClick = {
-                selectedCardId?.let{ cardId ->
+                selectedCardId?.let { cardId ->
 
-                    val selectedCard = game.yourHand.firstOrNull{
+                    val selectedCard = game.yourHand.firstOrNull {
                         it.id == cardId
                     }
 
-                    if(selectedCard != null) {
-                        when(selectedCard.value) {
+                    if (selectedCard != null) {
+                        when (selectedCard.value) {
 
                             // These cards require a colour choice
                             "wild_draw6",
@@ -476,18 +489,35 @@ fun GameScreen (
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                if(acting) "Waiting for server..."
+                if (acting) "Waiting for server..."
                 else "Play selected card"
             )
         }
 
-        if(error != null) {
+        // 7. UNO! (also works right after your turn, when it's already someone else's turn)
+        UnoCallButton(
+            enabled = canCallUno,
+            called = me?.calledUno == true,
+            onClick = onCallUno,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        if (error != null) {
             Text(
                 text = error,
                 color = MaterialTheme.colorScheme.error
             )
         }
     }
+
+    UnoNotice(
+        event = unoEvent,
+        myPlayerId = myPlayerId,
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .padding(top = 48.dp)
+    )
+}
 
     // color section dialogue
     if(showColorDialog) {
@@ -819,6 +849,7 @@ private fun OpponentSeat(
 
 
 //create card components
+//create card components
 @Composable
 private fun UnoCard(
     card: GameCard,
@@ -827,85 +858,18 @@ private fun UnoCard(
     enabled: Boolean = false,
     onClick: () -> Unit = {}
 ) {
-    val background = when (card.color) {
-        "red" -> Color(0xFFD62828)
-        "yellow" -> Color(0xFFEAB308)
-        "green" -> Color(0xFF15803D)
-        "blue" -> Color(0xFF2563EB)
-        else -> Color(0xFF202020)
-    }
+    val shape = RoundedCornerShape(width * 0.08f)
 
-    // values correspond to the ones in deck.ts
-    val label = when (card.value) {
-        "skip" -> "SKIP"
-        "reverse" -> "REV"
-        "draw2" -> "+2"
-        "draw4" -> "+4"
-        "discard_all" -> "ALL"
-        "skip_everyone" -> "SKIP ALL"
-        "wild_reverse_draw4" -> "REV +4"
-        "wild_draw6" -> "+6"
-        "wild_draw10" -> "+10"
-        "wild_color_roulette" -> "ROULETTE"
-        else -> card.value
-    }
-
-    CardFace(
-        label = label,
-        background = background,
-        width = width,
-        selected = selected,
-        enabled = enabled,
-        onClick = onClick
+    UnoCardFace(
+        card = card,
+        modifier = Modifier
+            .width(width)
+            // a yellow outline only on the selected card
+            .then(if (selected) Modifier.border(3.dp, UnoColors.Yellow, shape) else Modifier)
+            .clickable(enabled = enabled, onClick = onClick)
     )
 }
 
-@Composable
-private fun CardFace(
-    label: String,
-    background: Color,
-    width: Dp,
-    selected: Boolean = false,
-    enabled: Boolean = false,
-    onClick: () -> Unit = {}
-) {
-    Surface(
-        modifier = Modifier
-            .width(width)
-            .height(width * 1.5f)
-            .clickable(
-                enabled = enabled,
-                onClick = onClick
-            ),
-        shape = RoundedCornerShape(8.dp),
-        color = background,
-        border = androidx.compose.foundation.BorderStroke(
-            width = if (selected) 4.dp else 2.dp,
-            color = if (selected) {
-                Color(0xFFFFD54F)
-            } else {
-                Color.White
-            }
-        )
-    ) {
-        Box(
-            modifier = Modifier.padding(5.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = label,
-                color = Color.White,
-                fontWeight = FontWeight.Black,
-                fontSize = when {
-                    label.length > 4 -> 10.sp
-                    label.length > 2 -> 14.sp
-                    else -> 24.sp
-                },
-                textAlign = TextAlign.Center
-            )
-        }
-    }
-}
 
 // testing and seeing if it works
 @Composable
