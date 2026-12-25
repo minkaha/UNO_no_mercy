@@ -28,7 +28,6 @@ Rooms live in memory: restarting the server deletes all games.
 | `android/app/src/main/java/com/unonomercy/app/` | the Android app |
 | `docs/` | installation manual and UML diagrams |
 
-`server/main.py` and `server/requirements.txt` are not used by the game.
 
 ## Quick start
 
@@ -106,8 +105,4 @@ The Android app has no meaningful automated tests yet.
 
 ## Known issues of the Android app
 
-- There is no **UNO** button: app players always get the penalty.
-- Playing several cards at once is not available in the app.
 - A guest cannot take back **I'M READY** once pressed (the server would allow it).
-
-See the installation manual for a temporary workaround for the UNO button.
