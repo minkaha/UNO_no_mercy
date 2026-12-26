@@ -699,7 +699,7 @@ io.on("connection", (socket: Socket) => {
   // - otherwise "draw until you can play": allowed only if no card is playable;
   //   the server draws until a playable card shows up, the turn does NOT end.
   // ack -> { ok, drawn?: Card[], error? }  (drawn = the cards just received, only for the player)
-  socket.on("draw_card", (_data: unknown, ack?: Function) => {
+   socket.on("draw_card", (_data: unknown, ack?: Function) => {
     const room = rooms.get(socket.data.roomCode);
     if(!room || !room.started) return ack?.({ ok: false, error: "No game running" });
     if(room.winnerId) return ack?.({ ok: false, error: "Game is over" });
@@ -718,27 +718,25 @@ io.on("connection", (socket: Socket) => {
       return finishAction(room, 1);
     }
 
-    // b) normal draw
-    if(room.hasDrawn) return ack?.({ ok: false, error: "You already drew this turn" });
-
-    const drawn: Card[] = [];
-    while(player.hand.length < MERCY_LIMIT){
-      const card = drawOne(room);
-      if(!card) break;                       // no cards left in the whole game
-      player.hand.push(card);
-      drawn.push(card);
-      if(canPlayCard(card, room)) break;     // found a playable card: stop
+    // b) normal draw: one card
+    const drawn = giveCards(room, player, 1);
+    if(drawn.length === 0){
+      // no cards left in the whole game
+      if(playableCards(player.hand, room).length > 0){
+        return ack?.({ ok: false, error: "No cards left to draw: play a card" });
+      }
+      ack?.({ ok: true, drawn });
+      return finishAction(room, 1);          // nothing to draw and nothing to play: next player
     }
-    room.hasDrawn = true;
+    room.hasDrawn = true;                    // the timeout won't give them one more card
     ack?.({ ok: true, drawn });
 
     checkMercy(room);
-    const canContinue = !player.eliminated && playableCards(player.hand, room).length > 0;
-    if(canContinue){
-      resetUnoFlags(room);
-      sendGameState(room, "game_updated");   // same player, now holding a playable card
+    if(player.eliminated){
+      finishAction(room, 1);                 // knocked out by the 25-card rule
     } else {
-      finishAction(room, 1);                 // knocked out, or nothing left to draw
+      resetUnoFlags(room);
+      sendGameState(room, "game_updated");   // same player: they draw again or play a card
     }
   });
 

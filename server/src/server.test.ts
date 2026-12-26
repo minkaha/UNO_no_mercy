@@ -341,40 +341,60 @@ test("wild_reverse_draw4 with 2 players: draws 4 at once, even with a second one
   assert.equal(room.currentColor, "blue");
 });
 
-test("draw_card: allowed even with a playable card, then you still have to play", async () => {
+test("draw_card: allowed with a playable card, one card per press, and you still have to play", async () => {
   const { sockets, room, setTable } = await startGame(2);
   setTable(c("top", "red", "5"), [[c("a", "red", "9")], [c("x", "red", "2")]]);
-  // pop() takes from the END: green 1 (not playable), then red 3 (playable)
-  room.drawPile = [c("r3", "red", "3"), c("g1", "green", "1")];
+  // pop() takes from the END: green 1 first, then green 2
+  room.drawPile = [c("g2", "green", "2"), c("g1", "green", "1")];
 
-  const reply = await request(sockets[0], "draw_card");
-  assert.equal(reply.ok, true);
-  assert.deepEqual(reply.drawn.map((x: any) => x.id), ["g1", "r3"]);
+  const first = await request(sockets[0], "draw_card");
+  assert.equal(first.ok, true);
+  assert.deepEqual(first.drawn.map((x: any) => x.id), ["g1"]);   // just 1 card
+  assert.equal(room.currentTurnId, sockets[0].id);               // still their turn
+
+  const second = await request(sockets[0], "draw_card");         // they can draw again
+  assert.deepEqual(second.drawn.map((x: any) => x.id), ["g2"]);
   assert.equal(room.players[0].hand.length, 3);
-  assert.equal(room.currentTurnId, sockets[0].id);                    // still their turn
-  assert.equal((await request(sockets[0], "draw_card")).ok, false);   // only once per turn
+  assert.equal(room.currentTurnId, sockets[0].id);
 
-  // they can play the card they already had, not only the new one
+  // the turn ends only when they put a card down (here the one they already had)
   assert.equal((await request(sockets[0], "play_card", { cardId: "a" })).ok, true);
   assert.equal(room.currentTurnId, sockets[1].id);
 });
 
-
-test("draw_card: draws until a playable card shows up, and the turn does not end", async () => {
+test("draw_card with nothing to play: one card at a time until a playable one shows up", async () => {
   const { sockets, room, setTable } = await startGame(2);
   setTable(c("top", "red", "5"), [[c("a", "blue", "9")], [c("x", "red", "2")]]);
-  // pop() takes from the END: green 1, green 2, then red 3 (playable)
   room.drawPile = [c("r3", "red", "3"), c("g2", "green", "2"), c("g1", "green", "1")];
 
-  const reply = await request(sockets[0], "draw_card");
-  assert.equal(reply.ok, true);
-  assert.deepEqual(reply.drawn.map((x: any) => x.id), ["g1", "g2", "r3"]);
-  assert.equal(room.currentTurnId, sockets[0].id);          // still their turn
-  assert.equal((await request(sockets[0], "draw_card")).ok, false);   // cannot draw twice
-
+  for (const id of ["g1", "g2", "r3"]) {
+    const reply = await request(sockets[0], "draw_card");
+    assert.equal(reply.ok, true);
+    assert.deepEqual(reply.drawn.map((x: any) => x.id), [id]);
+    assert.equal(room.currentTurnId, sockets[0].id);             // the turn does not end
+  }
   assert.equal((await request(sockets[0], "play_card", { cardId: "r3" })).ok, true);
   assert.equal(room.currentTurnId, sockets[1].id);
 });
+
+test("draw_card with no cards left: nothing to play -> next player, a playable card -> play it", async () => {
+  const { sockets, room, setTable } = await startGame(2);
+  setTable(c("top", "red", "5"), [[c("a", "blue", "9")], [c("x", "red", "2")]]);
+  room.drawPile = [];
+  room.discardPile = [c("top", "red", "5")];
+  room.setAside = [];
+
+  const reply = await request(sockets[0], "draw_card");
+  assert.equal(reply.ok, true);
+  assert.equal(reply.drawn.length, 0);
+  assert.equal(room.currentTurnId, sockets[1].id);               // p0 could do nothing: next player
+
+  // p1 has a playable card, so drawing is refused and they must play it
+  const refused = await request(sockets[1], "draw_card");
+  assert.equal(refused.ok, false);
+  assert.equal(room.currentTurnId, sockets[1].id);
+});
+
 
 test("game state includes playableCardIds only for the player whose turn it is", async () => {
   const { sockets, room, setTable } = await startGame(2);
