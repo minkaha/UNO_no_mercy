@@ -341,12 +341,24 @@ test("wild_reverse_draw4 with 2 players: draws 4 at once, even with a second one
   assert.equal(room.currentColor, "blue");
 });
 
-test("draw_card: rejected if you have a playable card", async () => {
-  const { sockets, setTable } = await startGame(2);
+test("draw_card: allowed even with a playable card, then you still have to play", async () => {
+  const { sockets, room, setTable } = await startGame(2);
   setTable(c("top", "red", "5"), [[c("a", "red", "9")], [c("x", "red", "2")]]);
+  // pop() takes from the END: green 1 (not playable), then red 3 (playable)
+  room.drawPile = [c("r3", "red", "3"), c("g1", "green", "1")];
+
   const reply = await request(sockets[0], "draw_card");
-  assert.equal(reply.ok, false);
+  assert.equal(reply.ok, true);
+  assert.deepEqual(reply.drawn.map((x: any) => x.id), ["g1", "r3"]);
+  assert.equal(room.players[0].hand.length, 3);
+  assert.equal(room.currentTurnId, sockets[0].id);                    // still their turn
+  assert.equal((await request(sockets[0], "draw_card")).ok, false);   // only once per turn
+
+  // they can play the card they already had, not only the new one
+  assert.equal((await request(sockets[0], "play_card", { cardId: "a" })).ok, true);
+  assert.equal(room.currentTurnId, sockets[1].id);
 });
+
 
 test("draw_card: draws until a playable card shows up, and the turn does not end", async () => {
   const { sockets, room, setTable } = await startGame(2);

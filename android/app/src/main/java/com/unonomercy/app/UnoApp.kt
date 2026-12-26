@@ -307,19 +307,6 @@ fun UnoApp(
                     }
                 }
             )
-        } else if (game != null && game.winnerId != null && showGameOver) {
-            GameOverScreen(
-                modifier = modifier,
-                game = game,
-                myPlayerId = myPlayerId,
-                isHost = myPlayerId == room.hostId,
-                playingAgain = playingAgain,
-                leaving = leaving,
-                reconnecting = reconnecting,
-                error = error,
-                onPlayAgain = { requestPlayAgain() },
-                onLeave = { requestLeave() }
-            )
         } else if (game != null) {
             GameScreen(
                 modifier = modifier,
@@ -348,6 +335,20 @@ fun UnoApp(
                 unoEvent = unoEvent,
                 onCallUno = {requestCallUno()}
             )
+            if (game.winnerId != null && showGameOver) {
+                GameOverScreen(
+                    modifier = modifier,
+                    game = game,
+                    myPlayerId = myPlayerId,
+                    isHost = myPlayerId == room.hostId,
+                    playingAgain = playingAgain,
+                    leaving = leaving,
+                    reconnecting = reconnecting,
+                    error = error,
+                    onPlayAgain = { requestPlayAgain() },
+                    onLeave = { requestLeave() }
+                )
+            }
         } else {
 
             LobbyScreen(

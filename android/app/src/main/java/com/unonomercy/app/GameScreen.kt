@@ -106,7 +106,7 @@ fun GameScreen(
     val canAct = actionsConnected && isMyTurn && !iAmOut && !leaving && !acting &&
             game.roulette == null && game.winnerId == null
 
-    val canDraw = canAct && (game.pendingDraw > 0 || (!game.hasDrawn && game.playableCardIds.isEmpty()))
+    val canDraw = canAct && (game.pendingDraw > 0 || !game.hasDrawn )
 
     val selectedCards = cardsOf(selectedIds, game.yourHand)
     val canPlaySelection = canAct && canPlayTogether(selectedCards, game.playableCardIds)
@@ -173,7 +173,7 @@ fun GameScreen(
         game.pendingDraw > 0 && game.playableCardIds.isNotEmpty() ->
             "Stack a draw card, or press DRAW to take ${game.pendingDraw}."
         game.pendingDraw > 0 -> "Press DRAW to take ${game.pendingDraw} cards."
-        game.hasDrawn -> "Play the card you drew."
+        game.hasDrawn -> "You drew: now play a card."
         game.playableCardIds.isEmpty() -> "No playable cards: press DRAW."
         canAddMore -> "Tap more cards with the same value to play them together."
         else -> null

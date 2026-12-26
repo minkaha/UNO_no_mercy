@@ -720,9 +720,6 @@ io.on("connection", (socket: Socket) => {
 
     // b) normal draw
     if(room.hasDrawn) return ack?.({ ok: false, error: "You already drew this turn" });
-    if(playableCards(player.hand, room).length > 0){
-      return ack?.({ ok: false, error: "You have a playable card" });
-    }
 
     const drawn: Card[] = [];
     while(player.hand.length < MERCY_LIMIT){

@@ -39,6 +39,8 @@ fun GameDialog(
     message: String?,
     onClose: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    widthU: Float = 43f,
+    titleColor: Color = Color.White,
     content: @Composable ColumnScope.() -> Unit = {}
 ) {
     val u = LocalUnit.current
@@ -61,7 +63,7 @@ fun GameDialog(
     ) {
         Box(
             modifier = Modifier
-                .width(u * 43f)
+                .width(u * widthU)
                 .hardShadow(Color(0xFF180006), u * 0.8f, u * 0.9f, shape)
                 .background(UnoColors.CrimsonLight, shape)
                 .border(u * 0.6f, UnoColors.Ink, shape)
@@ -77,7 +79,7 @@ fun GameDialog(
                     text = "UNO SHOW 'EM NO MERCY",
                     style = unoTextStyle(FontFamily.Default, unitSp(1.1f), UnoColors.Yellow, unitSp(0.2f), FontWeight.Black)
                 )
-                UnoHeading(text = title, sizeU = 3.8f, outlineU = 0.75f)
+                UnoHeading(text = title, sizeU = 3.8f, outlineU = 0.75f, color = titleColor)
 
                 if (message != null) {
                     UnoText(text = message, sizeU = 1.8f, weight = FontWeight.Bold)
