@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,9 +37,11 @@ import com.unonomercy.app.ui.theme.ProtestStrike
 import com.unonomercy.app.ui.theme.UNO_no_mercyTheme
 import com.unonomercy.app.ui.theme.UnoColors
 
-// A card is 1.55 times taller than it is wide (the shape of card pictures)
+// A card is 1.55 times taller than it is wide (the shape of your card pictures)
 const val CARD_RATIO = 1.55f
 
+// Picture of every card. The key is "color_value" (for example "red_7" or "blue_draw2"),
+// and for black cards just the value ("wild_draw6"). So key == file name without "uno_".
 private val CardImages: Map<String, Int> = mapOf(
     // red
     "red_0" to R.drawable.uno_red_0,
@@ -48,7 +51,7 @@ private val CardImages: Map<String, Int> = mapOf(
     "red_4" to R.drawable.uno_red_4,
     "red_5" to R.drawable.uno_red_5,
     "red_6" to R.drawable.uno_red_6,
-    "red_7" to R.drawable.uno_red_7,
+    // "red_7" to R.drawable.uno_red_7,      <- uncomment once uno_red_7.webp is in drawable-nodpi
     "red_8" to R.drawable.uno_red_8,
     "red_9" to R.drawable.uno_red_9,
     "red_skip" to R.drawable.uno_red_skip,
@@ -144,7 +147,7 @@ fun UnoCardFace(
     }
 }
 
-// The BACK of a card (draw pile): dark red, thick outline, tilted "UNO / SHOW 'EM / NO MERCY"
+// The BACK of a card (draw pile): dark red, thick outline, and the Home title in the middle
 @Composable
 fun UnoCardBack(modifier: Modifier = Modifier) {
     // BoxWithConstraints tells us how wide THIS card is,
@@ -163,14 +166,11 @@ fun UnoCardBack(modifier: Modifier = Modifier) {
                 .border(w * 0.052f, UnoColors.Ink, shape)
         )
 
-        Column(
-            modifier = Modifier.graphicsLayer { rotationZ = -4f },
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(w * 0.012f)
-        ) {
-            OutlinedWord("UNO", dpToSp(w * 0.35f), UnoColors.Yellow, w * 0.052f)
-            BackLabel("SHOW 'EM", dpToSp(w * 0.1f), w)
-            BackLabel("NO MERCY", dpToSp(w * 0.1f), w)
+        // the same title as the Home screen (UnoBrand: logo + SHOW 'EM + NO MERCY), only smaller.
+        // UnoBrand measures everything in units (LocalUnit), so here we give it a tiny unit:
+        // its logo is 32.9 units wide, so it ends up 84% as wide as the card.
+        CompositionLocalProvider(LocalUnit provides w * 0.84f / 32.9f) {
+            UnoBrand()
         }
     }
 }
@@ -180,42 +180,6 @@ fun UnoCardBack(modifier: Modifier = Modifier) {
 // turns a Dp into the same size in sp (text sizes need sp)
 @Composable
 private fun dpToSp(size: Dp): TextUnit = with(LocalDensity.current) { size.toSp() }
-
-// a word with a black outline: the same trick as the room code (outline first, then the letters)
-@Composable
-private fun OutlinedWord(text: String, size: TextUnit, color: Color, outline: Dp) {
-    val outlinePx = with(LocalDensity.current) { outline.toPx() }
-
-    Box {
-        Text(
-            text = text,
-            maxLines = 1,
-            softWrap = false,
-            style = unoTextStyle(LuckiestGuy, size, UnoColors.Ink)
-                .copy(drawStyle = Stroke(width = outlinePx))
-        )
-        Text(
-            text = text,
-            maxLines = 1,
-            softWrap = false,
-            style = unoTextStyle(LuckiestGuy, size, color)
-        )
-    }
-}
-
-// "SHOW 'EM" and "NO MERCY": tiny white text on a black strip
-@Composable
-private fun BackLabel(text: String, size: TextUnit, cardWidth: Dp) {
-    Text(
-        text = text,
-        maxLines = 1,
-        softWrap = false,
-        style = unoTextStyle(FontFamily.Default, size, Color.White, weight = FontWeight.Black),
-        modifier = Modifier
-            .background(UnoColors.Ink)
-            .padding(horizontal = cardWidth * 0.03f, vertical = cardWidth * 0.019f)
-    )
-}
 
 // A card drawn by code: colored, black outline, its value in the middle
 @Composable
@@ -274,7 +238,7 @@ fun cardLabel(card: GameCard): String = when (card.value) {
 // what a screen reader says, for example "red 7" or "wild +6"
 private fun cardDescription(card: GameCard): String = "${card.color} ${cardLabel(card)}"
 
-// preview: every card
+// ---------- preview: every card, so you can spot a missing or wrong picture ----------
 
 @Preview(showBackground = true, widthDp = 851, heightDp = 393)
 @Composable

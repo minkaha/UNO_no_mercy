@@ -43,7 +43,7 @@ import com.unonomercy.app.ui.theme.UNO_no_mercyTheme
 import com.unonomercy.app.ui.theme.UnoColors
 
 // one color per seat, in the order players joined (same list as the prototype)
-private val AvatarColors = listOf(
+val AvatarColors = listOf(
     Color(0xFF0B679F), Color(0xFFC51D47), Color(0xFF288C43),
     Color(0xFF7143A3), Color(0xFFBC770E), Color(0xFF1C787B)
 )

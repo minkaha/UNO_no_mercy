@@ -366,7 +366,8 @@ fun UnoButton(
     heightU: Float = 6.5f,
     fontSizeU: Float = 2.7f,
     @DrawableRes icon: Int? = null,
-    darkShadow: Boolean = false // true on light panel -> black shadow, black outline
+    darkShadow: Boolean = false, // true on light panel -> black shadow, black outline
+    borderU: Float = 0.65f
 ) {
     val u = LocalUnit.current
     val shape = RoundedCornerShape(percent = 50)
@@ -400,7 +401,7 @@ fun UnoButton(
                 shape = shape
             )
             .background(if (enabled) style.container else style.disabledContainer, shape)
-            .border(u * 0.65f, if (enabled) Color(0xFF101010) else Color(0xFF401B24), shape)
+            .border(u * borderU, if (enabled) Color(0xFF101010) else Color(0xFF401B24), shape)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -518,10 +519,12 @@ fun UnoText(
 fun UnoHeading(
     text: String,
     sizeU: Float,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    color: Color = Color.White,
+    outlineU: Float = 1.3f
 ) {
     val u = LocalUnit.current
-    val outlinePx = with(LocalDensity.current) { (u * 1.3f).toPx() }
+    val outlinePx = with(LocalDensity.current) { (u * outlineU).toPx() }
     val size = unitSp(sizeU)
     val spacing = unitSp(0.28f)
 
@@ -540,7 +543,7 @@ fun UnoHeading(
             text = text,
             maxLines = 1,
             softWrap = false,
-            style = unoTextStyle(ProtestStrike, size, Color.White, spacing)
+            style = unoTextStyle(ProtestStrike, size, color, spacing)
         )
     }
 }
