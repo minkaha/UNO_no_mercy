@@ -51,7 +51,7 @@ private val CardImages: Map<String, Int> = mapOf(
     "red_4" to R.drawable.uno_red_4,
     "red_5" to R.drawable.uno_red_5,
     "red_6" to R.drawable.uno_red_6,
-    // "red_7" to R.drawable.uno_red_7,      <- uncomment once uno_red_7.webp is in drawable-nodpi
+    "red_7" to R.drawable.uno_red_7,
     "red_8" to R.drawable.uno_red_8,
     "red_9" to R.drawable.uno_red_9,
     "red_skip" to R.drawable.uno_red_skip,
