@@ -136,13 +136,11 @@ fun GameScreen(
 
     // the FIRST card decides what else is needed (rules.ts checks the first one)
     fun playSelection() {
-        val first = selectedCards.firstOrNull() ?: return
-        // I'm playing my whole hand: I win, so there is nothing left to choose
-        val goingOut = selectedCards.size == game.yourHand.size
-        when {
-            !goingOut && needsColorChoice(first) -> showColorDialog = true
-            !goingOut && first.value == "7" -> showTargetDialog = true
-            else -> {
+        if (selectedCards.isEmpty()) return
+        when (choiceNeeded(selectedCards, game.yourHand.size)) {
+            PlayChoice.COLOR -> showColorDialog = true
+            PlayChoice.TARGET -> showTargetDialog = true
+            PlayChoice.NONE -> {
                 onPlayCards(selectedIds, null, null)
                 expanded = false
             }

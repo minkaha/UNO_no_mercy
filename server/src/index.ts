@@ -239,6 +239,22 @@ function armUnoCheck(room: Room, player: Player){
   player.unoTimer.unref?.();  // a pending penalty alone must not keep the process alive
 }
 
+// Remembers who holds which hand. Call it after the cards left the hand and BEFORE their effect.
+function rememberHands(room: Room): Map<Player, Card[]> {
+  return new Map(room.players.map((p) => [p, p.hand] as const));
+}
+
+// Called after every play. Normally only the player who threw the cards can be exposed.
+// A 7 or a 0 also moves hands: whoever RECEIVES a hand has to call UNO for that new hand.
+function armUnoAfterPlay(room: Room, player: Player, card: Card, handsBefore: Map<Player, Card[]>){
+  const movesHands = card.value === "7" || card.value === "0";
+  for(const p of room.players){
+    const gotNewHand = movesHands && handsBefore.get(p) !== p.hand;
+    if(gotNewHand) p.unoCalled = false;              // an old call was for the old hand
+    if(gotNewHand || p === player) armUnoCheck(room, p);
+  }
+}
+
 function applyUnoPenalty(room: Room, player: Player){
   player.unoTimer = null;
   // everything may have changed during the grace time: re-check before punishing
@@ -618,6 +634,7 @@ io.on("connection", (socket: Socket) => {
     room.discardPile.push(card);
 
     // card effect
+    const handsBefore = rememberHands(room);
     const effect = applyCardEffect(room, player, card, data);
     ack?.({ ok: true });
 
@@ -627,7 +644,7 @@ io.on("connection", (socket: Socket) => {
     }
 
     // left with one card? they have UNO_GRACE_MS to call UNO
-    armUnoCheck(room, player);
+    armUnoAfterPlay(room, player, card, handsBefore);
 
     // roulette needs an extra step, the others just pass the turn
     if(effect.roulette && !room.winnerId){
@@ -676,6 +693,7 @@ io.on("connection", (socket: Socket) => {
     room.discardPile.push(...cards);
 
     // 2) effects of all the cards together
+    const handsBefore = rememberHands(room);
     const effect = applyCardsEffect(room, player, cards, data);
     ack?.({ ok: true });
 
@@ -683,7 +701,7 @@ io.on("connection", (socket: Socket) => {
     if(player.hand.length === 0) room.winnerId = player.id;
 
     // 4) left with one card? they have UNO_GRACE_MS to call UNO
-    armUnoCheck(room, player);
+    armUnoAfterPlay(room, player, cards[0], handsBefore);
 
     // 5) the turn moves ONCE (a roulette can only come from a single card)
     if(effect.roulette && !room.winnerId){

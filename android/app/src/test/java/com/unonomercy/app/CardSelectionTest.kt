@@ -95,4 +95,44 @@ class CardSelectionTest {
         val smallerHand = hand - green3
         assertEquals(listOf("r3", "b3"), cleanSelection(listOf("r3", "g3", "b3"), smallerHand, playable))
     }
+
+    // ---------- which question the app asks before playing ----------
+
+    private val red7 = GameCard("r7", "red", "7")
+    private val blue7 = GameCard("b7", "blue", "7")
+    private val ten = GameCard("t1", "wild", "wild_draw10")
+    private val reverse4 = GameCard("v1", "wild", "wild_reverse_draw4")
+
+    @Test
+    fun withOtherCardsInHandTheChoiceIsAsked() {
+        for (wild in listOf(six1, ten, reverse4)) {
+            assertEquals(PlayChoice.COLOR, choiceNeeded(listOf(wild), handSize = 2))
+        }
+        assertEquals(PlayChoice.TARGET, choiceNeeded(listOf(red7), handSize = 2))
+        assertEquals(PlayChoice.TARGET, choiceNeeded(listOf(red7, blue7), handSize = 3))
+    }
+
+    @Test
+    fun theLastCardsNeverAskAnything() {
+        for (last in listOf(six1, ten, reverse4, red7)) {
+            assertEquals(PlayChoice.NONE, choiceNeeded(listOf(last), handSize = 1))
+        }
+        assertEquals(PlayChoice.NONE, choiceNeeded(listOf(red7, blue7), handSize = 2))
+        assertEquals(PlayChoice.NONE, choiceNeeded(listOf(six1, six2), handSize = 2))
+    }
+
+    @Test
+    fun otherCardsNeverAskAnything() {
+        // the colour of the roulette is chosen by the NEXT player
+        for (card in listOf(red3, redAll, roulette1)) {
+            assertEquals(PlayChoice.NONE, choiceNeeded(listOf(card), handSize = 5))
+        }
+        assertEquals(PlayChoice.NONE, choiceNeeded(emptyList(), handSize = 5))
+    }
+
+    @Test
+    fun severalSkipsCanBeThrownTogether() {
+        val skips = listOf("red", "blue", "green").map { GameCard("$it-skip", it, "skip") }
+        assertTrue(canPlayTogether(skips, listOf("red-skip")))
+    }
 }

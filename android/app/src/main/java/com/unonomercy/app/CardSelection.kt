@@ -70,3 +70,17 @@ fun cleanSelection(
 
     return if (canPlayTogether(cardsOf(reordered, hand), playableIds)) reordered else emptyList()
 }
+
+// What the app has to ask before playing the selected cards
+enum class PlayChoice { NONE, COLOR, TARGET }
+
+// The FIRST card decides what is needed. If these are my last cards I have already won: nothing to ask.
+fun choiceNeeded(selected: List<GameCard>, handSize: Int): PlayChoice {
+    val first = selected.firstOrNull() ?: return PlayChoice.NONE
+    return when {
+        selected.size == handSize -> PlayChoice.NONE
+        needsColorChoice(first) -> PlayChoice.COLOR
+        first.value == "7" -> PlayChoice.TARGET
+        else -> PlayChoice.NONE
+    }
+}

@@ -186,3 +186,12 @@ test("last cards: no color and no target needed, because the player has already 
   // the last card must still be legal
   assert.equal(validatePlay(card("blue", "7"), makeRoom([[seven2], []], top), "p0").ok, false);
 });
+
+test("validatePlay: every wild draw card needs a color", () => {
+  for (const value of ["wild_draw6", "wild_draw10", "wild_reverse_draw4"] as const) {
+    const w = card("wild", value);
+    const room = makeRoom([[w, card("red", "1")], []], card("red", "5"));
+    assert.equal(validatePlay(w, room, "p0").ok, false, value);
+    assert.equal(validatePlay(w, room, "p0", { chosenColor: "blue" }).ok, true, value);
+  }
+});
