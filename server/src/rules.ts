@@ -66,13 +66,19 @@ export function validatePlay(
   card: Card,
   room: Room,
   playerId: string,
-  opts: PlayOptions = {}
+  opts: PlayOptions = {},
+  cardCount = 1 // how many cards are thrown together (validatePlayMany passes it)
 ): PlayCheck {
   if (room.roulette) return { ok: false, error: "Wait for the roulette to finish" };
 
   if (!canPlayCard(card, room)) {
     return { ok: false, error: room.pendingDraw > 0 ? "You must stack a valid draw card or draw" : "You can't play that card" };
   }
+
+  // These are the player's last cards: they win right away, so no color or target is needed
+  const hand = room.players.find((p) => p.id === playerId)?.hand ?? [];
+  const goingOut = hand.length > 0 && hand.length === cardCount;
+  if (goingOut) return { ok: true };
 
   if (needsColorChoice(card) && !PLAYABLE_COLORS.includes(opts.chosenColor as Color)) {
     return { ok: false, error: "You must choose a color" };
@@ -109,7 +115,7 @@ export function validatePlayMany(
   }
 
   // the first card gets the normal checks (roulette running? legal on the top card? color? target?)
-  const first = validatePlay(cards[0], room, playerId, opts);
+  const first = validatePlay(cards[0], room, playerId, opts, cards.length);
   if (!first.ok || cards.length === 1) return first;
 
   // multi-play

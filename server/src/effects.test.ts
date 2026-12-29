@@ -212,7 +212,38 @@ function playMany(room: ReturnType<typeof makeRoom>, cs: ReturnType<typeof card>
   return applyCardsEffect(room, room.players[0], cs, opts);
 }
 
-test("several skips: each one skips one more player (but never more than a full circle)", () => {
+test("several skips: they go around the other players, the thrower is never skipped", () => {
+  // expected[k - 1] = who plays after p0 throws k skips
+  const expected: Record<number, string[]> = {
+    2: ["p0", "p0", "p0", "p0"],
+    3: ["p2", "p0", "p2", "p0", "p2"],
+    4: ["p2", "p3", "p0", "p2", "p3", "p0", "p2"],
+    5: ["p2", "p3", "p4", "p0", "p2", "p3", "p4", "p0"],
+    6: ["p2", "p3", "p4", "p5", "p0", "p2", "p3", "p4", "p5", "p0"],
+  };
+  for (const [players, turns] of Object.entries(expected)) {
+    turns.forEach((next, i) => {
+      const room = makeRoom(Array.from({ length: Number(players) }, () => []));
+      const skips = Array.from({ length: i + 1 }, () => card("red", "skip"));
+      advanceTurn(room, playMany(room, skips).steps);
+      assert.equal(room.currentTurnId, next, `${players} players, ${i + 1} skips`);
+    });
+  }
+});
+
+test("several skips: also counter-clockwise and without the eliminated players", () => {
+  const back = makeRoom([[], [], [], []]);
+  back.direction = -1;                        // order: p0, p3, p2, p1
+  advanceTurn(back, playMany(back, [1, 2, 3, 4].map(() => card("red", "skip"))).steps);
+  assert.equal(back.currentTurnId, "p2");     // skipped p3, p2, p1, p3
+
+  const out = makeRoom([[], [], [], []]);
+  out.players[1].eliminated = true;           // still in: p0, p2, p3
+  advanceTurn(out, playMany(out, [1, 2, 3].map(() => card("red", "skip"))).steps);
+  assert.equal(out.currentTurnId, "p3");      // skipped p2, p3, p2
+});
+
+test("several skips: two skips with 4 and with 2 players", () => {
   const room = makeRoom([[], [], [], []]);
   advanceTurn(room, playMany(room, [card("red", "skip"), card("blue", "skip")]).steps);
   assert.equal(room.currentTurnId, "p3");   // p1 and p2 skipped

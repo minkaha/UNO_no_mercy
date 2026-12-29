@@ -731,3 +731,13 @@ test("play_cards: ending with 1 card starts the UNO check, call_uno stops it", a
   await request(sockets[0], "call_uno");
   assert.equal(room.players[0].unoTimer, null);
 });
+
+for (const [color, value] of [["red", "7"], ["wild", "wild_draw6"], ["wild", "wild_draw10"], ["wild", "wild_reverse_draw4"]] as const) {
+  test(`play_cards: a ${value} as the last card wins without any color or target`, async () => {
+    const { sockets, room, setTable } = await startGame(3);
+    setTable(c("top", "red", "5"), [[c("last", color, value)], [c("x", "red", "1")], [c("y", "red", "2")]]);
+    const reply = await request(sockets[0], "play_cards", { cardIds: ["last"] });
+    assert.equal(reply.ok, true);
+    assert.equal(room.winnerId, sockets[0].id);
+  });
+}

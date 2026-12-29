@@ -127,6 +127,14 @@ export function applyCardsEffect(
     return { steps: activeCount };
   }
 
+  // skip: the skips go around the table over the OTHER players only (the thrower is never skipped).
+  // The turn goes to the player right after the last one skipped (it can be the thrower).
+  if (last.value === "skip") {
+    for (const c of cards) applyCardEffect(room, player, c, opts);   // sets the active color
+    const others = activeCount - 1;
+    return { steps: ((cards.length - 1) % others) + 2 };
+  }
+
   // everything else: apply each card, one after the other
   let extraSteps = 0;                                   // steps beyond the normal 1
   for (const c of cards) {

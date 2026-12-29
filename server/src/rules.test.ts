@@ -167,3 +167,22 @@ test("validatePlayMany: with a pending penalty the stack must be valid and made 
   assert.equal(validatePlayMany([card("blue", "draw2"), card("green", "draw2")], room, "p0").ok, true);
   assert.equal(validatePlayMany([card("red", "5"), card("blue", "5")], room, "p0").ok, false);   // not a draw card
 });
+
+test("last cards: no color and no target needed, because the player has already won", () => {
+  const seven = card("red", "7"), seven2 = card("blue", "7");
+  const six = card("wild", "wild_draw6"), six2 = card("wild", "wild_draw6");
+  const top = card("red", "5");
+
+  assert.equal(validatePlay(six, makeRoom([[six], []], top), "p0").ok, true);
+  assert.equal(validatePlay(seven, makeRoom([[seven], []], top), "p0").ok, true);
+  assert.equal(validatePlayMany([six, six2], makeRoom([[six, six2], []], top), "p0").ok, true);
+  assert.equal(validatePlayMany([seven, seven2], makeRoom([[seven, seven2], []], top), "p0").ok, true);
+
+  // one more card in the hand: the choice is still required
+  const extra = card("green", "1");
+  assert.equal(validatePlay(six, makeRoom([[six, extra], []], top), "p0").ok, false);
+  assert.equal(validatePlayMany([seven, seven2], makeRoom([[seven, seven2, extra], []], top), "p0").ok, false);
+
+  // the last card must still be legal
+  assert.equal(validatePlay(card("blue", "7"), makeRoom([[seven2], []], top), "p0").ok, false);
+});
